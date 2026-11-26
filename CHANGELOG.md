@@ -14,6 +14,12 @@ Requires PHP 8.2 or newer. Supports Meilisearch 1.3 and newer, tested up to 1.58
 - `MeilisearchException` base class for all exceptions, and `MeilisearchApiException` with the Meilisearch error code, type, link and HTTP status.
 - `DocumentNotFound` exception.
 - `docker/test-matrix.sh` runs the test suite against several Meilisearch versions.
+- Search options on the query builder: `select`, `showRankingScore`, `showRankingScoreDetails`, `rankingScoreThreshold`, `matchingStrategy`, `distinct`, `locales`, `highlight`, `crop`, `showMatchesPosition`, `showPerformanceDetails` and `withParameters` for anything else.
+- Vector and hybrid search: `hybrid`, `vector`, `retrieveVectors`, and `similarTo` for similar documents.
+- Filters: `whereBetween`, `whereExists`, `whereNotExists`, `whereStartsWith`, `whereNotStartsWith`, `whereRaw`, `orWhereRaw`, `whereGeoRadius`, `whereGeoBoundingBox`, `whereGeoPolygon`, and sorting with `orderByGeoDistance`.
+- `facetValues()` on the query builder, and an options argument for `searchFacetValues()`.
+- Document accessors: `getRankingScore`, `getRankingScoreDetails`, `getFormatted`, `getMatchesPosition`, `getVectors`, `getGeoDistance`, `getFederation`.
+- Result accessors: `getProcessingTimeMs`, `getFacetStats`, `getSemanticHitCount`, `getPerformanceDetails`, `getRequestUid`, `getRawResponse`.
 
 ### Changed
 - PHP 8.2 is the minimum version.
@@ -23,6 +29,7 @@ Requires PHP 8.2 or newer. Supports Meilisearch 1.3 and newer, tested up to 1.58
 
 ### Fixed
 - Single quotes and backslashes in filter values and attribute names are escaped.
+- The extra queries for disjunctive facets (`keepFacetsInMetadata`) now use the same `searchOnAttributes`, matching strategy, locales and hybrid settings as the main query, so the facet counts match.
 
 ## 2.3.12
 - `getAllIndexes()` returns all indexes instead of the first 20. `indexExists()` and `getIndexInformation()` query the index directly.

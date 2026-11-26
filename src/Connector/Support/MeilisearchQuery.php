@@ -3,9 +3,12 @@
 namespace Eelcol\LaravelMeilisearch\Connector\Support;
 
 use Closure;
+use Eelcol\LaravelMeilisearch\Connector\Collections\MeilisearchFacetValuesCollection;
 use Eelcol\LaravelMeilisearch\Connector\Collections\MeilisearchQueryCollection;
 use Eelcol\LaravelMeilisearch\Connector\Facades\Meilisearch;
 use Eelcol\LaravelMeilisearch\Connector\Models\MeilisearchTask;
+use Eelcol\LaravelMeilisearch\Connector\Support\Concerns\HasAdvancedFilters;
+use Eelcol\LaravelMeilisearch\Connector\Support\Concerns\HasSearchParameters;
 use Eelcol\LaravelMeilisearch\Connector\Support\Parsers\ParseToOrderBy;
 use Eelcol\LaravelMeilisearch\Connector\Support\Parsers\ParseToSearchFilters;
 use Eelcol\LaravelMeilisearch\Enums\QueryOrderBy;
@@ -19,6 +22,9 @@ use Illuminate\Support\Arr;
 
 class MeilisearchQuery
 {
+    use HasSearchParameters;
+    use HasAdvancedFilters;
+
     protected string $index;
 
     protected string $search = '';
@@ -477,6 +483,34 @@ class MeilisearchQuery
         return $documents;
     }
 
+    /**
+     * Search the values of a facet within the documents that match this query
+     * (search query and filters).
+     *
+     * @throws IndexNotSupplied
+     */
+    public function facetValues(string $facetName, string $facetQuery = '', bool $exhaustiveFacetCount = false): MeilisearchFacetValuesCollection
+    {
+        if (empty($this->index)) {
+            throw new IndexNotSupplied();
+        }
+
+        $options = ['q' => $this->getSearchQuery(), 'filter' => $this->getSearchFilters()];
+
+        $parameters = $this->getMatchingParameters();
+        foreach (['attributesToSearchOn', 'matchingStrategy', 'locales'] as $parameter) {
+            if (isset($parameters[$parameter])) {
+                $options[$parameter] = $parameters[$parameter];
+            }
+        }
+
+        if ($exhaustiveFacetCount) {
+            $options['exhaustiveFacetCount'] = true;
+        }
+
+        return Meilisearch::searchFacetValues($this->index, $facetName, $facetQuery, $options);
+    }
+
     public function paginate(int $per_page, string $page_name = 'page'): MeilisearchPaginator
     {
         return (new MeilisearchPaginator($this))
@@ -520,7 +554,7 @@ class MeilisearchQuery
                     'filter' => $this->getSearchFiltersExcludeColumn($searchColumn),
                     'facets' => [$searchColumn],
                     'sort' => $this->getSearchOrdering(),
-                ];
+                ] + $this->getMatchingParameters();
         }
 
         return $queries;
@@ -548,7 +582,7 @@ class MeilisearchQuery
             $data['hitsPerPage'] = $this->getHitsPerPage();
         }
 
-        return $data;
+        return $data + $this->getSearchParameters();
     }
 
     public function dd()
@@ -562,6 +596,8 @@ class MeilisearchQuery
             'page' => $this->getPage(),
             'perPage' => $this->getHitsPerPage(),
             'attributesToSearchOn' => $this->getAttributesToSearchOn(),
+            'parameters' => $this->getSearchParameters(),
+            'similarTo' => $this->similarTo,
         ]);
     }
 
@@ -576,6 +612,8 @@ class MeilisearchQuery
             'page' => $this->getPage(),
             'perPage' => $this->getHitsPerPage(),
             'attributesToSearchOn' => $this->getAttributesToSearchOn(),
+            'parameters' => $this->getSearchParameters(),
+            'similarTo' => $this->similarTo,
         ];
     }
 }

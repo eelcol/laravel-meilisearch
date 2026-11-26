@@ -56,6 +56,7 @@ class MeilisearchConnectorTest extends TestCase
         
         $mockQuery = $this->mock(MeilisearchQuery::class);
         $mockQuery->shouldReceive('shouldOrderRandomly')->andReturn(false);
+        $mockQuery->shouldReceive('isSimilarQuery')->andReturn(false);
         $mockQuery->shouldReceive('shouldQueryForMetadata')->andReturn(false);
         $mockQuery->shouldReceive('getIndex')->andReturn('products');
         $mockQuery->shouldReceive('getMeilisearchDataForMainQuery')->andReturn([

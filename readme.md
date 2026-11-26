@@ -229,6 +229,21 @@ You can retrieve all available values for a given facet. For example, the code b
 
 ```php
 $collection = Meilisearch::searchFacetValues(index: 'products', facetName: 'brand', facetQuery: 'a');
+
+// with other facet search options, like a filter or exact counts (Meilisearch 1.14+)
+$collection = Meilisearch::searchFacetValues('products', 'brand', 'a', [
+    'filter' => "color = 'red'",
+    'exhaustiveFacetCount' => true,
+]);
+```
+
+The query builder can do the same for the documents that match a query. The search query and filters of the query are applied:
+
+```php
+MeilisearchQuery::index('products')
+    ->search('shoe')
+    ->where('color', '=', 'red')
+    ->facetValues('brand', 'a');
 ```
 
 ### Use the query builder
@@ -411,6 +426,122 @@ MeilisearchQuery::index('products')
 
 This query only finds products with `Nike` in the title. If a product does not have `Nike` in the title, but in the `description`, the above query will *not* return this product.
 
+### More filters
+Next to `where`, `whereIn`, `whereNotIn`, `whereMatches`, `whereIsEmpty`, `whereNotEmpty`, `whereNull` and `whereNotNull`, these filters are available:
+
+```php
+MeilisearchQuery::index('products')
+    ->whereBetween('price', [10, 100])           // 'price' 10 TO 100, inclusive
+    ->whereExists('discount')                    // the attribute is present
+    ->whereNotExists('discount')
+    ->whereStartsWith('sku', 'NK-')              // Meilisearch 1.17+
+    ->whereNotStartsWith('sku', 'NK-')           // Meilisearch 1.17+
+    ->whereRaw("stock > 0 AND warehouse = 'A'")  // any filter expression, not escaped
+    ->get();
+```
+
+Comparisons (`<`, `>`, `whereBetween`, ...) on strings, like dates in the format `2024-06-01`, work since Meilisearch 1.15.
+
+Values are escaped automatically, so `where('brand', '=', "O'Neill")` works. `whereRaw` is added as is.
+
+### Geo search
+Add a `_geo` attribute with `lat` and `lng` to your documents, and make `_geo` filterable and/or sortable:
+
+```php
+MeilisearchQuery::index('stores')
+    ->whereGeoRadius(lat: 52.37, lng: 4.89, meters: 5000)
+    ->whereGeoBoundingBox(topRight: [52.4, 5.0], bottomLeft: [52.3, 4.8])
+    ->orderByGeoDistance(52.37, 4.89)
+    ->get()
+    ->first()
+    ->getGeoDistance(); // distance in meters
+```
+
+Since Meilisearch 1.22, documents can contain GeoJSON in a `_geojson` attribute. Make `_geojson` filterable to filter with a polygon:
+
+```php
+MeilisearchQuery::index('stores')
+    ->whereGeoPolygon([[52.5, 4.7], [52.5, 5.3], [51.9, 5.3], [51.9, 4.7]])
+    ->get();
+```
+
+### Search options
+```php
+$results = MeilisearchQuery::index('products')
+    ->search('running shoe')
+    ->select(['id', 'title'])                 // only return these attributes
+    ->matchingStrategy('all')                 // last (default), all or frequency (1.9+)
+    ->showRankingScore()                      // relevancy between 0 and 1
+    ->showRankingScoreDetails()               // relevancy per ranking rule (1.7+)
+    ->rankingScoreThreshold(0.5)              // leave out less relevant results (1.9+)
+    ->distinct('product_group')               // one result per product group (1.9+)
+    ->locales(['nld'])                        // language of the search query (1.10+)
+    ->highlight(['title'], '<mark>', '</mark>')
+    ->crop(['description'], length: 20)
+    ->showMatchesPosition()
+    ->showPerformanceDetails()                // timing information (1.35+)
+    ->withParameters(['someParameter' => 1])  // any other search parameter
+    ->get();
+
+$document = $results->first();
+$document->getRankingScore();
+$document->getRankingScoreDetails();
+$document->getFormatted('title');             // highlighted or cropped value
+$document->getMatchesPosition();
+
+$results->getProcessingTimeMs();
+$results->getFacetStats();                    // minimum and maximum of numeric facets
+$results->getPerformanceDetails();
+$results->getRawResponse();                   // the complete response
+```
+
+### Vector and hybrid search
+Since Meilisearch 1.13, search can use embeddings. Configure an embedder in the index settings:
+
+```php
+'settings' => [
+    'embedders' => [
+        'default' => [
+            'source' => 'openAi',
+            'apiKey' => env('OPENAI_API_KEY'),
+            'model' => 'text-embedding-3-small',
+            'documentTemplate' => 'A product named {{doc.title}}: {{doc.description}}',
+        ],
+    ],
+],
+```
+
+Then combine keyword and semantic search. A semantic ratio of `0.0` is keyword search only, `1.0` is semantic search only:
+
+```php
+MeilisearchQuery::index('products')
+    ->search('something warm for the winter')
+    ->hybrid(embedder: 'default', semanticRatio: 0.7)
+    ->get();
+```
+
+With a `userProvided` embedder, you send the embeddings yourself: add them to your documents as `'_vectors' => ['default' => [0.1, 0.4, ...]]`, and search with your own vector:
+
+```php
+MeilisearchQuery::index('products')
+    ->vector([0.1, 0.4, 0.2])
+    ->hybrid('default', 1.0)
+    ->retrieveVectors()                       // return the embeddings in getVectors()
+    ->get()
+    ->getSemanticHitCount();
+```
+
+### Similar documents
+Find documents that are similar to a given document, using an embedder (Meilisearch 1.13+). Filters, limits and the ranking score options can be combined:
+
+```php
+MeilisearchQuery::index('products')
+    ->similarTo(documentId: 15, embedder: 'default')
+    ->where('in_stock', '=', true)
+    ->limit(5)
+    ->get();
+```
+
 ### Disjunctive facets distribution
 
 In the current version of Meilisearch, facets of an attribute are not returned when you are filtering on that specific attribute. See the following discussion: https://github.com/meilisearch/product/discussions/187
@@ -546,12 +677,21 @@ The package works with Meilisearch 1.3 and newer. Some features need a newer Mei
 | Settings `separatorTokens`, `nonSeparatorTokens`, `dictionary` | 1.4 |
 | Filter values containing a backslash | 1.4 |
 | Setting `proximityPrecision` | 1.6 |
+| `showRankingScoreDetails()` | 1.7 |
 | Setting `searchCutoffMs` | 1.8 |
+| `rankingScoreThreshold()`, `distinct()`, `matchingStrategy('frequency')` | 1.9 |
 | Setting `localizedAttributes` | 1.10 |
+| `locales()` | 1.10 |
 | Settings `facetSearch`, `prefixSearch` | 1.12 |
 | Setting `embedders` | 1.13 |
+| `hybrid()`, `vector()`, `retrieveVectors()`, `similarTo()` | 1.13 |
 | Filterable attributes as objects (`attributePatterns` and `features`) | 1.14 |
+| `exhaustiveFacetCount` in facet search | 1.14 |
+| String comparisons in filters, like `whereBetween('date', ['2024-01', '2024-06'])` | 1.15 |
 | Searchable attributes keep their order when changed | 1.16 |
+| `whereStartsWith()`, `whereNotStartsWith()` | 1.17 |
+| `whereGeoPolygon()` | 1.22 |
+| `showPerformanceDetails()` | 1.35 |
 | Setting `wordPosition` | 1.58 |
 
 ## Upgrading from 2.x to 3.0

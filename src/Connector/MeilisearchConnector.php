@@ -379,12 +379,18 @@ class MeilisearchConnector
         );
     }
 
-    public function searchFacetValues(string $index, string $facetName, string $facetQuery): MeilisearchFacetValuesCollection
+    /**
+     * Search the values of a facet.
+     *
+     * @param array $options other facet search parameters, for example 'q', 'filter',
+     *                       'matchingStrategy', 'attributesToSearchOn' or 'exhaustiveFacetCount' (Meilisearch 1.14+)
+     */
+    public function searchFacetValues(string $index, string $facetName, string $facetQuery = '', array $options = []): MeilisearchFacetValuesCollection
     {
         return new MeilisearchFacetValuesCollection(
             $this->postRequest(
                 "indexes/" . $index . "/facet-search",
-                ['facetName' => $facetName, 'facetQuery' => $facetQuery]
+                ['facetName' => $facetName, 'facetQuery' => $facetQuery] + $options
             )
         );
     }
@@ -404,7 +410,12 @@ class MeilisearchConnector
             return $this->searchDocumentsInRandomOrder($query);
         }
 
-        if ($query->shouldQueryForMetadata()) {
+        if ($query->isSimilarQuery()) {
+            $response = $this->connection()->post(
+                "indexes/" . $query->getIndex() . "/similar",
+                $query->getMeilisearchDataForSimilarQuery()
+            );
+        } elseif ($query->shouldQueryForMetadata()) {
             // perform separate queries with the filters to get the meta data
             // for example: you want to query all products with color = black
             // but you still want to receive the number of products for the other colors

@@ -85,9 +85,17 @@ class ParseToSearchFilters
      */
     public function parseWhere(array $where): ?string
     {
+        if (isset($where['raw'])) {
+            return $where['raw'];
+        }
+
         if (isset($where['column']) && isset($where['operator'])) {
             if ($this->isColumnExcluded($where['column'])) {
                 return null;
+            }
+
+            if (strtoupper($where['operator']) === 'TO' && is_array($where['value'] ?? null)) {
+                return $this->parseBetween($where);
             }
 
             if (isset($where['value']) && is_array($where['value'])) {
@@ -165,6 +173,24 @@ class ParseToSearchFilters
         $expression .= ")";
 
         return $expression;
+    }
+
+    protected function parseBetween(array $where): string
+    {
+        $this->trackColumn($where['column']);
+
+        [$from, $to] = $where['value'];
+
+        return $this->quote($where['column']) . ' ' . $this->escapeValue($from) . ' TO ' . $this->escapeValue($to);
+    }
+
+    protected function trackColumn(string $column): void
+    {
+        if ($this->inside_skip_for_facets) {
+            $this->filter_columns_metadata[] = $column;
+        } else {
+            $this->filter_columns[] = $column;
+        }
     }
 
     protected function parseWhereWithArrayValue(array $where): ?string

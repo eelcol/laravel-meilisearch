@@ -101,4 +101,58 @@ class MeilisearchQueryCollection extends MeilisearchCollection
     {
         return $this->facetDistribution;
     }
+
+    /**
+     * The full response of the main query.
+     */
+    public function getRawResponse(): ?array
+    {
+        if (!isset($this->result)) {
+            return null;
+        }
+
+        return $this->multisearch ? $this->result->json('results.0') : $this->result->json();
+    }
+
+    protected function responseValue(string $key): mixed
+    {
+        return $this->getRawResponse()[$key] ?? null;
+    }
+
+    public function getProcessingTimeMs(): ?int
+    {
+        return $this->responseValue('processingTimeMs');
+    }
+
+    /**
+     * Minimum and maximum value of numeric facets.
+     */
+    public function getFacetStats(): array
+    {
+        return $this->responseValue('facetStats') ?? [];
+    }
+
+    /**
+     * Number of hits found by semantic search, in a hybrid search.
+     */
+    public function getSemanticHitCount(): ?int
+    {
+        return $this->responseValue('semanticHitCount');
+    }
+
+    /**
+     * Timing information, when showPerformanceDetails() was used (Meilisearch 1.35+).
+     */
+    public function getPerformanceDetails(): ?array
+    {
+        return $this->responseValue('performanceDetails');
+    }
+
+    /**
+     * Unique id of the search request (Meilisearch 1.23+).
+     */
+    public function getRequestUid(): ?string
+    {
+        return $this->responseValue('requestUid');
+    }
 }
