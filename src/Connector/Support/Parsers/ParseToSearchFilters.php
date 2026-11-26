@@ -184,7 +184,7 @@ class ParseToSearchFilters
     protected function parseTextFilter(array $where): string
     {
         $connector = Meilisearch::getFacadeRoot();
-        $words = TextFilters::tokenize($where['value']);
+        $words = TextFilters::tokenize($where['value'], (string) $connector->getTextFilterOptions()['word_characters']);
         $field = $this->quote(TextFilters::fieldName($where['column'], $where['text_filter']));
 
         if ($where['text_filter'] === TextFilters::WORDS) {

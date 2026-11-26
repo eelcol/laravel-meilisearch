@@ -34,6 +34,7 @@ class TextFilters
         'strategy' => 'auto',
         'max_phrase_words' => 10,
         'min_length' => 2,
+        'word_characters' => '',
     ];
 
     protected const FIELD_SEPARATOR = '__';
@@ -126,7 +127,7 @@ class TextFilters
                 continue;
             }
 
-            $words = self::tokenize(self::toText($document[$attribute]));
+            $words = self::tokenize(self::toText($document[$attribute]), (string) $options['word_characters']);
 
             if (in_array(self::WORDS, $types, true)) {
                 $document[self::fieldName($attribute, self::WORDS)] = self::phrases($words, $options['max_phrase_words']);
@@ -148,13 +149,18 @@ class TextFilters
      * Split a text into lowercase words. Everything that is not a letter or number separates words,
      * so "WH-1000XM5" becomes ["wh", "1000xm5"] and "No 5" becomes ["no", "5"].
      *
+     * Characters in $wordCharacters are part of a word instead: with "'-", "S'Cure" stays "s'cure"
+     * and "WH-1000XM5" stays "wh-1000xm5". Words without any letter or number, like a loose "-",
+     * are left out.
+     *
      * @return array<string>
      */
-    public static function tokenize(string $text): array
+    public static function tokenize(string $text, string $wordCharacters = ''): array
     {
-        $words = preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($text), -1, PREG_SPLIT_NO_EMPTY);
+        $extra = $wordCharacters === '' ? '' : preg_quote($wordCharacters, '/');
+        $words = preg_split('/[^\p{L}\p{N}' . $extra . ']+/u', mb_strtolower($text), -1, PREG_SPLIT_NO_EMPTY) ?: [];
 
-        return $words ?: [];
+        return array_values(array_filter($words, fn (string $word) => preg_match('/[\p{L}\p{N}]/u', $word) === 1));
     }
 
     /**

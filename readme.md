@@ -494,7 +494,7 @@ MeilisearchQuery::index('products')
 | `whereContains($attribute, $text)` | A word contains the text. With several words, every word must be found somewhere, in any order. | `'1000xm'` matches "Sony WH-1000XM5". `'prestige pro'` means "prestige" and "pro". |
 | `whereDoesntContain($attribute, $text)` | Leaves out documents where a word contains the text. With several words, documents that contain all of them are left out. | `'pro'` leaves out "iPhone 11 Pro" and "iPhone 11 screen protector". |
 
-Uppercase and lowercase are ignored. Everything that is not a letter or a number separates words, so "WH-1000XM5" consists of the words "wh" and "1000xm5". These text filters can be combined with all other filters, also inside closures. To filter on the start of the complete value, use `whereStartsWith('title', 'Apple iPhone 11')` (Meilisearch 1.17+).
+Uppercase and lowercase are ignored. By default, everything that is not a letter or a number separates words, so "WH-1000XM5" consists of the words "wh" and "1000xm5". This can be changed, see [Words and punctuation](#words-and-punctuation). These text filters can be combined with all other filters, also inside closures. To filter on the start of the complete value, use `whereStartsWith('title', 'Apple iPhone 11')` (Meilisearch 1.17+).
 
 #### How it works
 Meilisearch cannot do this by itself, so the package stores extra fields with every document and filters on those:
@@ -572,12 +572,42 @@ In `config/meilisearch.php`:
     'strategy' => 'auto',          // 'suffixes' (1.17+), 'substrings' (all versions), or 'auto'
     'max_phrase_words' => 10,      // maximum words in a stored sequence, null for no maximum
     'min_length' => 2,             // minimum length of a part of a word
+    'word_characters' => '',       // characters that are part of a word, see below
 ],
 ```
 
 - `max_phrase_words` limits the number of values for long titles: a title of 20 words has 210 sequences without a maximum, 155 with a maximum of 10. Longer phrases in `whereHasWords()` still work: they are split into overlapping sequences that must all be present.
 - `min_length`: parts of words shorter than this are not stored. Words that are shorter are stored as a whole.
+- `word_characters`: see [Words and punctuation](#words-and-punctuation).
 - After changing these options, send all documents to Meilisearch again.
+
+#### Words and punctuation
+By default, every character that is not a letter or a number separates words, just like Meilisearch does when searching. With `word_characters`, you choose characters that are part of a word instead. For example `"'-"` keeps apostrophes and dashes inside words. A word always contains at least one letter or number, so a loose dash like in "Wall mount - Black" is never a word.
+
+| Title | Words by default | Words with `'word_characters' => "'-"` |
+|-------|------------------|----------------------------------------|
+| Samsonite S'Cure Spinner | samsonite, s, cure, spinner | samsonite, s'cure, spinner |
+| Sony WH-1000XM5 | sony, wh, 1000xm5 | sony, wh-1000xm5 |
+| Auto's en fietsen | auto, s, en, fietsen | auto's, en, fietsen |
+| Wall mount - Black | wall, mount, black | wall, mount, black |
+
+What this means for the filters:
+
+| Filter | Matches "Samsonite S'Cure Spinner" by default | Matches with `"'-"` |
+|--------|-----------------------------------------------|---------------------|
+| `whereHasWords('title', "s'cure")` | yes, searched as the words "s cure" | yes |
+| `whereHasWords('title', 'cure')` | yes | no: "cure" is not a separate word |
+| `whereDoesntHaveWords('title', 'cure')` | left out | not left out |
+| `whereContains('title', 'cure')` | yes | yes |
+| `whereContains('title', "s'c")` | yes, but it means "s" and "c" somewhere | yes, exactly "s'c" |
+
+| Filter | Matches "Sony WH-1000XM5" by default | Matches with `"'-"` |
+|--------|-------------------------------------|---------------------|
+| `whereHasWords('title', 'wh-1000xm5')` | yes, searched as the words "wh 1000xm5" | yes |
+| `whereHasWords('title', '1000xm5')` | yes | no: the word is "wh-1000xm5" |
+| `whereContains('title', '1000xm')` | yes | yes |
+
+Splitting (the default) finds more: a plural like "auto's" matches the word "auto", and a model number matches without its prefix. Keeping characters in words is stricter, which can be what you want when leaving products out: with `"'-"`, `whereDoesntHaveWords('title', 'cure')` does not remove "S'Cure". The same setting is used when writing documents and when filtering, so both always match. After changing it, send all documents to Meilisearch again.
 
 #### Costs
 The extra fields make the index larger and indexing slower, so only declare text filters for attributes you filter on, usually short ones like a title or brand name. Since Meilisearch 1.14, the package turns off facet search and comparisons for these fields, which keeps the extra size down.

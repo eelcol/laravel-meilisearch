@@ -54,12 +54,16 @@ class TextFiltersTest extends TestCase
         parent::tearDown();
     }
 
-    private function connector(?string $strategy = null, ?int $maxPhraseWords = 10): MeilisearchConnector
+    private function connector(?string $strategy = null, ?int $maxPhraseWords = 10, string $wordCharacters = ''): MeilisearchConnector
     {
         $connector = new MeilisearchConnector([
             'host' => getenv('MEILISEARCH_TEST_HOST') ?: 'http://meilisearch142:7700',
             'key' => getenv('MEILISEARCH_TEST_KEY') ?: 'test',
-            'text_filters' => ['strategy' => $strategy ?? 'auto', 'max_phrase_words' => $maxPhraseWords],
+            'text_filters' => [
+                'strategy' => $strategy ?? 'auto',
+                'max_phrase_words' => $maxPhraseWords,
+                'word_characters' => $wordCharacters,
+            ],
         ]);
 
         Meilisearch::swap($connector);
@@ -146,6 +150,25 @@ class TextFiltersTest extends TestCase
         $this->artisan('meilisearch:set-index-settings')
             ->expectsOutput("Settings of index '" . self::INDEX . "' are up to date")
             ->assertExitCode(0);
+    }
+
+    public function testWordCharacters()
+    {
+        $this->connector(null, 10, "'-");
+        $this->setUpIndexWithCommand();
+        Meilisearch::addDocuments(self::INDEX, collect([
+            new Product(['id' => 1, 'title' => "Samsonite S'Cure Spinner 69cm"]),
+            new Product(['id' => 2, 'title' => 'Samsonite Cure Bag']),
+            new Product(['id' => 3, 'title' => 'Sony WH-1000XM5']),
+        ]))->wait(60);
+
+        $this->assertSame([1], $this->ids($this->products()->whereHasWords('title', "s'cure spinner")));
+        $this->assertSame([2], $this->ids($this->products()->whereHasWords('title', 'cure')));
+        $this->assertSame([1, 2], $this->ids($this->products()->whereContains('title', 'cure')));
+        $this->assertSame([1], $this->ids($this->products()->whereContains('title', "s'c")));
+        $this->assertSame([3], $this->ids($this->products()->whereHasWords('title', 'wh-1000xm5')));
+        $this->assertSame([], $this->ids($this->products()->whereHasWords('title', '1000xm5')));
+        $this->assertSame([3], $this->ids($this->products()->whereContains('title', '1000xm')));
     }
 
     public function testLongPhrasesAreSplit()

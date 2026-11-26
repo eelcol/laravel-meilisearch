@@ -19,5 +19,10 @@ return [
 
         // the minimum length of a part of a word for whereContains()
         'min_length' => 2,
+
+        // characters that are part of a word instead of separating words, for example "'-"
+        // to keep "S'Cure" and "WH-1000XM5" as one word. By default, every character that is
+        // not a letter or a number separates words, like Meilisearch does when searching.
+        'word_characters' => '',
     ],
 ];

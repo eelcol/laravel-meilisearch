@@ -30,6 +30,37 @@ class TextFiltersTest extends TestCase
         $this->assertSame(['crème', 'brûlée'], TextFilters::tokenize('Crème Brûlée!'));
     }
 
+    public function testTokenizeWithWordCharacters()
+    {
+        $this->assertSame(['samsonite', "s'cure", 'spinner'], TextFilters::tokenize("Samsonite S'Cure Spinner", "'-"));
+        $this->assertSame(['sony', 'wh-1000xm5'], TextFilters::tokenize('Sony WH-1000XM5', "'-"));
+        $this->assertSame(['muurbeugel', 'heos'], TextFilters::tokenize('Muurbeugel - HEOS', "'-"), 'a loose dash is not a word');
+        $this->assertSame(["auto's", 'en', 'fietsen'], TextFilters::tokenize("Auto's en fietsen", "'"));
+        $this->assertSame(['a', 'b'], TextFilters::tokenize('a/b', '-'), 'other characters still separate words');
+        $this->assertSame(['samsonite', 's', 'cure'], TextFilters::tokenize("Samsonite S'Cure"), 'default: split');
+    }
+
+    public function testWordCharactersAreUsedForFieldsAndFilters()
+    {
+        app()->instance('meilisearch', new MeilisearchConnector([
+            'host' => 'http://meilisearch:7700',
+            'key' => 123,
+            'text_filters' => ['strategy' => 'suffixes', 'word_characters' => "'-"],
+        ]));
+
+        $document = Meilisearch::withTextFilters(['title' => "S'Cure"], ['title']);
+        $this->assertSame(["s'cure"], $document['title__words']);
+        $this->assertSame(["s'cure", "'cure", 'cure', 'ure', 're'], $document['title__contains']);
+
+        $this->assertSame(
+            ["'title__words' = 's\\'cure spinner'", "'title__contains' STARTS WITH 'wh-1000'"],
+            MeilisearchQuery::index('products')
+                ->whereHasWords('title', "S'Cure Spinner")
+                ->whereContains('title', 'WH-1000')
+                ->getSearchFilters()
+        );
+    }
+
     public function testPhrases()
     {
         $this->assertSame(

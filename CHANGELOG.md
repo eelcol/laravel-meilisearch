@@ -2,6 +2,11 @@
 
 All notable changes to this package. Since 3.0 this package follows [semantic versioning](https://semver.org).
 
+## 3.1.0
+
+### Added
+- Text filter option `word_characters`: characters that are part of a word instead of separating words, for example `"'-"` to keep "S'Cure" and "WH-1000XM5" as one word. The default is unchanged: every character that is not a letter or a number separates words.
+
 ## 3.0.0
 
 Requires PHP 8.2 or newer. Supports Meilisearch 1.3 and newer, tested up to 1.58. See "Upgrading from 2.x to 3.0" in the readme.
