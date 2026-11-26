@@ -586,6 +586,38 @@ This query will make the following requests:
 
 Since version 1.1 of Meilisearch, this is the recommended way of using multi-select facets.
 
+### Federated search
+Search several indexes at once and get one list of results, ranked by relevancy (Meilisearch 1.10+). Each query can have its own search query, filters and options. A weight above 1.0 ranks the results of a query higher, below 1.0 lower:
+
+```php
+$results = Meilisearch::federation()
+    ->addQuery(MeilisearchQuery::index('products')->search('running shoe')->where('in_stock', '=', true))
+    ->addQuery(MeilisearchQuery::index('articles')->search('running shoe'), weight: 0.5)
+    ->limit(20)
+    ->get();
+
+foreach ($results as $document) {
+    $document->getFederation()['indexUid']; // the index this result came from
+}
+```
+
+Federated search options:
+
+```php
+Meilisearch::federation()
+    ->addQuery(...)
+    ->page(2, hitsPerPage: 20)                                       // exact pagination (1.34+), or limit()
+    ->facetsByIndex(['products' => ['brand'], 'articles' => ['category']])  // 1.11+
+    ->mergeFacets(maxValuesPerFacet: 100)                            // one facet distribution for all indexes (1.11+)
+    ->distinct('product_group')                                      // over all indexes (1.40+)
+    ->get();
+
+$results->getFacetsByIndex();      // facets per index
+$results->getFacetsDistribution(); // merged facets
+```
+
+Limits, pages and facets are set on the federation: on the individual queries they are ignored.
+
 ### Limits and offsets
 Limits and offsets can easily be added to the query. The following query will return 10 results, starting from the 20th result:
 
@@ -682,6 +714,8 @@ The package works with Meilisearch 1.3 and newer. Some features need a newer Mei
 | `rankingScoreThreshold()`, `distinct()`, `matchingStrategy('frequency')` | 1.9 |
 | Setting `localizedAttributes` | 1.10 |
 | `locales()` | 1.10 |
+| Federated search: `Meilisearch::federation()` | 1.10 |
+| Federated search: `facetsByIndex()`, `mergeFacets()` | 1.11 |
 | Settings `facetSearch`, `prefixSearch` | 1.12 |
 | Setting `embedders` | 1.13 |
 | `hybrid()`, `vector()`, `retrieveVectors()`, `similarTo()` | 1.13 |
@@ -691,7 +725,9 @@ The package works with Meilisearch 1.3 and newer. Some features need a newer Mei
 | Searchable attributes keep their order when changed | 1.16 |
 | `whereStartsWith()`, `whereNotStartsWith()` | 1.17 |
 | `whereGeoPolygon()` | 1.22 |
+| Federated search: `page()` | 1.34 |
 | `showPerformanceDetails()` | 1.35 |
+| Federated search: `distinct()` | 1.40 |
 | Setting `wordPosition` | 1.58 |
 
 ## Upgrading from 2.x to 3.0

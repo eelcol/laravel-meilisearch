@@ -155,4 +155,12 @@ class MeilisearchQueryCollection extends MeilisearchCollection
     {
         return $this->responseValue('requestUid');
     }
+
+    /**
+     * In a federated search with facetsByIndex(): the facet distribution and stats per index.
+     */
+    public function getFacetsByIndex(): array
+    {
+        return $this->responseValue('facetsByIndex') ?? [];
+    }
 }

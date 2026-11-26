@@ -17,6 +17,7 @@ Requires PHP 8.2 or newer. Supports Meilisearch 1.3 and newer, tested up to 1.58
 - Search options on the query builder: `select`, `showRankingScore`, `showRankingScoreDetails`, `rankingScoreThreshold`, `matchingStrategy`, `distinct`, `locales`, `highlight`, `crop`, `showMatchesPosition`, `showPerformanceDetails` and `withParameters` for anything else.
 - Vector and hybrid search: `hybrid`, `vector`, `retrieveVectors`, and `similarTo` for similar documents.
 - Filters: `whereBetween`, `whereExists`, `whereNotExists`, `whereStartsWith`, `whereNotStartsWith`, `whereRaw`, `orWhereRaw`, `whereGeoRadius`, `whereGeoBoundingBox`, `whereGeoPolygon`, and sorting with `orderByGeoDistance`.
+- Federated search with `Meilisearch::federation()`: weights per query, `limit`, `page`, `facetsByIndex`, `mergeFacets` and `distinct`.
 - `facetValues()` on the query builder, and an options argument for `searchFacetValues()`.
 - Document accessors: `getRankingScore`, `getRankingScoreDetails`, `getFormatted`, `getMatchesPosition`, `getVectors`, `getGeoDistance`, `getFederation`.
 - Result accessors: `getProcessingTimeMs`, `getFacetStats`, `getSemanticHitCount`, `getPerformanceDetails`, `getRequestUid`, `getRawResponse`.

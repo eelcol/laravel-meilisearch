@@ -13,6 +13,7 @@ use Eelcol\LaravelMeilisearch\Connector\Models\MeilisearchDocument;
 use Eelcol\LaravelMeilisearch\Connector\Models\MeilisearchHealth;
 use Eelcol\LaravelMeilisearch\Connector\Models\MeilisearchIndexItem;
 use Eelcol\LaravelMeilisearch\Connector\Models\MeilisearchTask;
+use Eelcol\LaravelMeilisearch\Connector\Support\MeilisearchFederatedSearch;
 use Eelcol\LaravelMeilisearch\Connector\Support\MeilisearchMultiSearch;
 use Eelcol\LaravelMeilisearch\Connector\Support\MeilisearchQuery;
 use Illuminate\Support\Facades\Facade;
@@ -94,10 +95,12 @@ use Illuminate\Support\Facades\Facade;
  * @method static MeilisearchTask deleteDocument(string $index, int $id)
  * @method static MeilisearchTask deleteDocuments(string $index, array $ids)
  * @method static MeilisearchTask deleteFromQuery(MeilisearchQuery $query)
- * @method static MeilisearchFacetValuesCollection searchFacetValues(string $index, string $facetName, string $facetQuery)
+ * @method static MeilisearchFacetValuesCollection searchFacetValues(string $index, string $facetName, string $facetQuery = '', array $options = [])
  * @method static MeilisearchQuery query(string $index)
  * @method static MeilisearchQueryCollection searchDocuments(MeilisearchQuery $query)
  * @method static MeilisearchQueryCollection multipleSearchDocuments(MeilisearchMultiSearch $search)
+ * @method static MeilisearchFederatedSearch federation()
+ * @method static MeilisearchQueryCollection federatedSearch(MeilisearchFederatedSearch $search)
  * @method static MeilisearchTask updateFilterableAttributes(string $index, array $attributes)
  * @method static MeilisearchResponse getFilterableAttributes(string $index)
  * @method static MeilisearchTask|null syncFilterableAttributes(string $index, array $attributes)

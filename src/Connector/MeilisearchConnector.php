@@ -11,6 +11,7 @@ use Eelcol\LaravelMeilisearch\Connector\Models\MeilisearchDocument;
 use Eelcol\LaravelMeilisearch\Connector\Models\MeilisearchHealth;
 use Eelcol\LaravelMeilisearch\Connector\Models\MeilisearchIndexItem;
 use Eelcol\LaravelMeilisearch\Connector\Models\MeilisearchTask;
+use Eelcol\LaravelMeilisearch\Connector\Support\MeilisearchFederatedSearch;
 use Eelcol\LaravelMeilisearch\Connector\Support\MeilisearchMultiSearch;
 use Eelcol\LaravelMeilisearch\Connector\Support\MeilisearchQuery;
 use Eelcol\LaravelMeilisearch\Connector\Support\SettingsComparator;
@@ -458,6 +459,29 @@ class MeilisearchConnector
         }
 
         return (new MeilisearchQueryCollection($response));
+    }
+
+    /**
+     * Start a federated search: several queries, one ranked list of results. Meilisearch 1.10+.
+     */
+    public function federation(): MeilisearchFederatedSearch
+    {
+        return new MeilisearchFederatedSearch();
+    }
+
+    /**
+     * @throws MeilisearchApiException
+     */
+    public function federatedSearch(MeilisearchFederatedSearch $search): MeilisearchQueryCollection
+    {
+        $response = $this->connection()->post("multi-search", $search->getRequestData());
+
+        if ($response->failed()) {
+            // throws the exception that belongs to the Meilisearch error
+            new MeilisearchResponse($response);
+        }
+
+        return new MeilisearchQueryCollection($response);
     }
 
     public function multipleSearchDocuments(MeilisearchMultiSearch $search): MeilisearchQueryCollection
