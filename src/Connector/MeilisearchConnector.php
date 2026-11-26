@@ -15,10 +15,12 @@ use Eelcol\LaravelMeilisearch\Connector\Support\MeilisearchFederatedSearch;
 use Eelcol\LaravelMeilisearch\Connector\Support\MeilisearchMultiSearch;
 use Eelcol\LaravelMeilisearch\Connector\Support\MeilisearchQuery;
 use Eelcol\LaravelMeilisearch\Connector\Support\SettingsComparator;
+use Eelcol\LaravelMeilisearch\Connector\Traits\ManagesInstance;
 use Eelcol\LaravelMeilisearch\Connector\Traits\ManagesSettings;
 use Eelcol\LaravelMeilisearch\Exceptions\CannotFilterOnAttribute;
 use Eelcol\LaravelMeilisearch\Exceptions\CannotSearchOnAttribute;
 use Eelcol\LaravelMeilisearch\Exceptions\CannotSortByAttribute;
+use Eelcol\LaravelMeilisearch\Exceptions\DocumentNotFound;
 use Eelcol\LaravelMeilisearch\Exceptions\IncorrectMeilisearchKey;
 use Eelcol\LaravelMeilisearch\Exceptions\IndexAlreadyExists;
 use Eelcol\LaravelMeilisearch\Exceptions\IndexNotFound;
@@ -36,6 +38,7 @@ use Illuminate\Support\Facades\Http;
 class MeilisearchConnector
 {
     use ManagesSettings;
+    use ManagesInstance;
 
     protected PendingRequest $http;
 
@@ -224,15 +227,71 @@ class MeilisearchConnector
         );
     }
 
-    public function swapIndex(string $indexA, string $indexB): MeilisearchTask
+    /**
+     * Swap two indexes. With $rename (Meilisearch 1.18+), index A is renamed to B instead,
+     * which requires that index B does not exist.
+     */
+    public function swapIndex(string $indexA, string $indexB, bool $rename = false): MeilisearchTask
+    {
+        return $this->swapIndexes([[$indexA, $indexB]], $rename);
+    }
+
+    /**
+     * Swap several pairs of indexes in one atomic task, for example [['a', 'a_new'], ['b', 'b_new']].
+     */
+    public function swapIndexes(array $pairs, bool $rename = false): MeilisearchTask
+    {
+        $swaps = array_map(function (array $pair) use ($rename) {
+            $swap = ['indexes' => array_values($pair)];
+
+            if ($rename) {
+                $swap['rename'] = true;
+            }
+
+            return $swap;
+        }, $pairs);
+
+        return new MeilisearchTask($this->postRequest("swap-indexes", $swaps));
+    }
+
+    /**
+     * Rename an index. Meilisearch 1.18+.
+     */
+    public function renameIndex(string $index, string $newName): MeilisearchTask
     {
         return new MeilisearchTask(
-            $this->postRequest("swap-indexes", [
-                [
-                    "indexes" => [$indexA, $indexB]
-                ]
-            ])
+            $this->patchRequest("indexes/" . $index, ['uid' => $newName])
         );
+    }
+
+    /**
+     * Change the primary key. Only possible while the index has no documents.
+     */
+    public function updatePrimaryKey(string $index, string $primaryKey): MeilisearchTask
+    {
+        return new MeilisearchTask(
+            $this->patchRequest("indexes/" . $index, ['primaryKey' => $primaryKey])
+        );
+    }
+
+    /**
+     * Reorganize the storage of an index, which can make search faster. Meilisearch 1.23+.
+     */
+    public function compactIndex(string $index): MeilisearchTask
+    {
+        return new MeilisearchTask(
+            $this->postRequest("indexes/" . $index . "/compact")
+        );
+    }
+
+    /**
+     * List the fields of an index with their settings (searchable, filterable, ...). Meilisearch 1.33+.
+     *
+     * @param array $query for example ['filter' => ['filterable' => true], 'limit' => 100]
+     */
+    public function getIndexFields(string $index, array $query = []): array
+    {
+        return $this->postRequest("indexes/" . $index . "/fields", (object) $query)->getData();
     }
 
     /**
@@ -280,33 +339,55 @@ class MeilisearchConnector
     }
 
     /**
-     * @param string $index
+     * Add or replace a document.
+     *
      * @param array|object $data
+     * @param array $options 'primaryKey', 'customMetadata' (1.26+) or 'skipCreation' (1.31+)
      */
-    public function addDocument(string $index, mixed $data): MeilisearchTask
+    public function addDocument(string $index, mixed $data, array $options = []): MeilisearchTask
     {
-        $data = $this->transformData($data);
+        return $this->addDocuments($index, [$this->transformData($data)], $options);
+    }
 
+    /**
+     * Add or replace documents. Existing documents with the same id are replaced completely.
+     *
+     * @param array|Collection $data
+     * @param array $options 'primaryKey', 'customMetadata' (1.26+) or 'skipCreation' (1.31+):
+     *                       with skipCreation, documents that do not exist yet are ignored
+     */
+    public function addDocuments(string $index, mixed $data, array $options = []): MeilisearchTask
+    {
         return new MeilisearchTask(
-            $this->postRequest("indexes/".$index."/documents", [$data])
+            $this->postRequest($this->withQuery("indexes/" . $index . "/documents", $options), $this->transformDocuments($data))
         );
     }
 
     /**
-     * @param string $index
-     * @param array|object $data
+     * Add documents or update their attributes. Attributes that are not given keep their value.
+     *
+     * @param array|Collection $data
+     * @param array $options 'primaryKey', 'customMetadata' (1.26+) or 'skipCreation' (1.31+)
      */
-    public function addDocuments(string $index, mixed $data): MeilisearchTask
+    public function updateDocuments(string $index, mixed $data, array $options = []): MeilisearchTask
+    {
+        return new MeilisearchTask(
+            $this->putRequest($this->withQuery("indexes/" . $index . "/documents", $options), $this->transformDocuments($data))
+        );
+    }
+
+    public function updateDocument(string $index, mixed $data, array $options = []): MeilisearchTask
+    {
+        return $this->updateDocuments($index, [$this->transformData($data)], $options);
+    }
+
+    protected function transformDocuments(mixed $data): array
     {
         if (is_a($data, Collection::class)) {
-            $data = $data->filter()->map(function ($item) {
-                return $this->transformData($item);
-            })->toArray();
+            return $data->filter()->map(fn ($item) => $this->transformData($item))->values()->toArray();
         }
 
-        return new MeilisearchTask(
-            $this->postRequest("indexes/".$index."/documents", $data)
-        );
+        return array_values(array_map(fn ($item) => is_array($item) ? $item : $this->transformData($item), $data));
     }
 
     /**
@@ -336,27 +417,47 @@ class MeilisearchConnector
         );
     }
 
-    public function getDocument(string $index, int $id): MeilisearchDocument
+    /**
+     * @param array $query for example ['fields' => ['id', 'title'], 'retrieveVectors' => true]
+     * @throws DocumentNotFound
+     */
+    public function getDocument(string $index, string|int $id, array $query = []): MeilisearchDocument
     {
         return new MeilisearchDocument(
-            $this->request("indexes/".$index."/documents/".$id)
+            $this->request("indexes/" . $index . "/documents/" . rawurlencode((string) $id), $this->queryParameters($query))
         );
     }
 
     /**
-     * @param array<int> $ids
+     * @param array<int|string> $ids
+     * @param array $options 'customMetadata' (1.26+)
      */
-    public function deleteDocuments(string $index, array $ids): MeilisearchTask
+    public function deleteDocuments(string $index, array $ids, array $options = []): MeilisearchTask
     {
         return new MeilisearchTask(
-            $this->postRequest("indexes/".$index."/documents/delete-batch", $ids)
+            $this->postRequest($this->withQuery("indexes/" . $index . "/documents/delete-batch", $options), array_values($ids))
         );
     }
 
-    public function deleteDocument(string $index, int $id): MeilisearchTask
+    /**
+     * @param array $options 'customMetadata' (1.26+)
+     */
+    public function deleteDocument(string $index, string|int $id, array $options = []): MeilisearchTask
     {
         return new MeilisearchTask(
-            $this->deleteRequest("indexes/".$index."/documents/".$id)
+            $this->deleteRequest($this->withQuery("indexes/" . $index . "/documents/" . rawurlencode((string) $id), $options))
+        );
+    }
+
+    /**
+     * Delete all documents of an index. The index and its settings are kept.
+     *
+     * @param array $options 'customMetadata' (1.26+)
+     */
+    public function deleteAllDocuments(string $index, array $options = []): MeilisearchTask
+    {
+        return new MeilisearchTask(
+            $this->deleteRequest($this->withQuery("indexes/" . $index . "/documents", $options))
         );
     }
 
@@ -677,13 +778,6 @@ class MeilisearchConnector
         );
     }
 
-    public function getTasks(): MeilisearchTasksCollection
-    {
-        return new MeilisearchTasksCollection(
-            $this->request("tasks")
-        );
-    }
-
     public function getTask(int $taskId): MeilisearchTask
     {
         return new MeilisearchTask($this->request("tasks/" . $taskId));
@@ -694,13 +788,34 @@ class MeilisearchConnector
         return $this->request("version")['pkgVersion'];
     }
 
-    public function getStats(?string $index = null): MeilisearchResponse
+    /**
+     * Convert values for use in a query string: lists become comma separated, booleans true/false.
+     */
+    protected function queryParameters(array $query): array
     {
-        if ($index) {
-            return $this->request("indexes/".$index."/stats");
+        $parameters = [];
+        foreach ($query as $key => $value) {
+            if (is_null($value)) {
+                continue;
+            }
+
+            if (is_array($value)) {
+                $value = implode(',', $value);
+            } elseif (is_bool($value)) {
+                $value = $value ? 'true' : 'false';
+            }
+
+            $parameters[$key] = $value;
         }
 
-        return $this->request("stats");
+        return $parameters;
+    }
+
+    protected function withQuery(string $path, array $query): string
+    {
+        $parameters = $this->queryParameters($query);
+
+        return empty($parameters) ? $path : $path . '?' . http_build_query($parameters);
     }
 
     protected function transformData(mixed $data): array

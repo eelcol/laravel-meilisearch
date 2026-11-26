@@ -19,6 +19,10 @@ Requires PHP 8.2 or newer. Supports Meilisearch 1.3 and newer, tested up to 1.58
 - Filters: `whereBetween`, `whereExists`, `whereNotExists`, `whereStartsWith`, `whereNotStartsWith`, `whereRaw`, `orWhereRaw`, `whereGeoRadius`, `whereGeoBoundingBox`, `whereGeoPolygon`, and sorting with `orderByGeoDistance`.
 - Federated search with `Meilisearch::federation()`: weights per query, `limit`, `page`, `facetsByIndex`, `mergeFacets` and `distinct`.
 - `facetValues()` on the query builder, and an options argument for `searchFacetValues()`.
+- Documents: `updateDocument(s)` for partial updates, `deleteAllDocuments`, options `primaryKey`, `customMetadata` and `skipCreation`, string ids, and query options for `getDocument`.
+- Indexes: `renameIndex`, `swapIndexes`, `swapIndex(..., rename: true)`, `updatePrimaryKey`, `compactIndex` and `getIndexFields`.
+- Tasks and batches: filters for `getTasks`, `cancelTasks`, `deleteTasks`, `getBatches` and `getBatch`.
+- Instance: `createDump`, `createSnapshot`, `export`, webhooks, API keys, and options for `getStats`.
 - Document accessors: `getRankingScore`, `getRankingScoreDetails`, `getFormatted`, `getMatchesPosition`, `getVectors`, `getGeoDistance`, `getFederation`.
 - Result accessors: `getProcessingTimeMs`, `getFacetStats`, `getSemanticHitCount`, `getPerformanceDetails`, `getRequestUid`, `getRawResponse`.
 
@@ -29,6 +33,7 @@ Requires PHP 8.2 or newer. Supports Meilisearch 1.3 and newer, tested up to 1.58
 - The development container uses PHP 8.4.
 
 ### Fixed
+- `MeilisearchDocumentsCollection::getNextPage()` sent page parameters that the documents route does not accept.
 - Single quotes and backslashes in filter values and attribute names are escaped.
 - The extra queries for disjunctive facets (`keepFacetsInMetadata`) now use the same `searchOnAttributes`, matching strategy, locales and hybrid settings as the main query, so the facet counts match.
 

@@ -207,19 +207,47 @@ $products = App\Models\Product::all();
 Meilisearch::addDocuments('products', $products);
 ```
 
+`addDocuments` replaces existing documents with the same id completely. `updateDocuments` only changes the attributes you send, the other attributes keep their value:
+
+```php
+Meilisearch::updateDocuments('products', [['id' => 1, 'price' => 899]]);
+Meilisearch::updateDocument('products', ['id' => 1, 'price' => 899]);
+```
+
+Both methods accept options:
+
+```php
+Meilisearch::addDocuments('products', $products, [
+    'primaryKey' => 'sku',             // when the index has no primary key yet
+    'customMetadata' => 'import-42',   // stored on the task (Meilisearch 1.26+)
+    'skipCreation' => true,            // only update existing documents (Meilisearch 1.31+)
+]);
+```
+
 ### Retrieve data
 Documents of an index can be retrieved using the `getDocuments` method. When you want to apply filters, using the query builder is advised. The data is automaticly paginated.
 
 ```php
 $documents = Meilisearch::getDocuments('products');
+
+$documents = Meilisearch::getDocuments('products', [
+    'fields' => ['id', 'title'],
+    'filter' => "brand = 'Nike'",
+    'ids' => [1, 2, 3],        // Meilisearch 1.14+
+    'sort' => ['price:asc'],   // Meilisearch 1.16+
+    'limit' => 100,
+]);
+
+$document = Meilisearch::getDocument('products', 1);  // throws DocumentNotFound for an unknown id
 ```
 
 ### Delete documents
-Documents can be deleted by ID using the `deleteDocument` or `deleteDocuments` methods. Both methods return a `MeilisearchTask` object.
+Documents can be deleted by ID using the `deleteDocument` or `deleteDocuments` methods. These methods return a `MeilisearchTask` object.
 
 ```php
 $task = Meilisearch::deleteDocument(index: 'products', id: 1);
 $task = Meilisearch::deleteDocuments(index: 'products', ids: [1,2,3]);
+$task = Meilisearch::deleteAllDocuments('products');  // the index and its settings are kept
 ```
 
 Documents can also be deleted using the query builder, see below.
@@ -665,10 +693,28 @@ Meilisearch::indexExists('products');
 Meilisearch::getIndexInformation('products');    // uid, primary key, created and updated date
 Meilisearch::createIndex('products', 'id');
 Meilisearch::deleteIndex('products');
-Meilisearch::swapIndex('products', 'products_new');
+Meilisearch::updatePrimaryKey('products', 'sku');   // only while the index is empty
 
 // create a new, empty index with the same primary key and settings (embedders excluded)
 Meilisearch::copyIndex('products', 'products_new');
+
+// swap the documents and settings of two indexes, or several pairs at once
+Meilisearch::swapIndex('products', 'products_new');
+Meilisearch::swapIndexes([['products', 'products_new'], ['brands', 'brands_new']]);
+
+Meilisearch::renameIndex('products_new', 'products_2024');              // Meilisearch 1.18+
+Meilisearch::swapIndex('products_new', 'products', rename: true);        // rename, 'products' must not exist (1.18+)
+Meilisearch::compactIndex('products');                                   // reorganize storage for speed (1.23+)
+Meilisearch::getIndexFields('products', ['filter' => ['filterable' => true]]);  // fields and their settings (1.33+)
+```
+
+A common way to reindex without downtime: copy the index, fill the copy, and swap it with the original.
+
+```php
+Meilisearch::copyIndex('products', 'products_new');
+Meilisearch::addDocuments('products_new', $products)->wait();
+Meilisearch::swapIndex('products', 'products_new')->wait();
+Meilisearch::deleteIndex('products_new');
 ```
 
 Most write operations in Meilisearch are asynchronous and return a `MeilisearchTask`. Use `wait()` to wait until the task is finished. Without arguments it waits indefinitely, or pass a maximum number of seconds:
@@ -682,6 +728,53 @@ $task->wait(30, 250); // and check the status every 250 milliseconds
 ```
 
 `wait()` throws `TaskFailed` when the task fails.
+
+Tasks can be listed, cancelled and deleted with [filters](https://www.meilisearch.com/docs/reference/api/tasks#query-parameters):
+
+```php
+Meilisearch::getTasks(['statuses' => ['failed'], 'indexUids' => ['products'], 'limit' => 50]);
+Meilisearch::getTasks(['reverse' => true]);                       // oldest first (1.12+)
+Meilisearch::getTask(123);
+Meilisearch::cancelTasks(['statuses' => ['enqueued'], 'indexUids' => ['products']]);
+Meilisearch::deleteTasks(['beforeEnqueuedAt' => '2024-01-01T00:00:00Z']);
+
+Meilisearch::getBatches(['indexUids' => ['products']]);           // tasks processed together (1.12+)
+Meilisearch::getBatch(45);
+```
+
+## Instance management
+```php
+Meilisearch::getHealth();
+Meilisearch::getVersion();
+Meilisearch::getStats();                                        // all indexes
+Meilisearch::getStats('products', ['sizeFormat' => 'human']);   // sizes like "12.5 MiB" (1.44+)
+
+Meilisearch::createDump();       // to migrate to another Meilisearch version
+Meilisearch::createSnapshot();   // 1.5+
+
+// copy indexes to another Meilisearch instance (1.16+)
+Meilisearch::export('https://other-meilisearch:7700', ['apiKey' => '...', 'indexes' => ['products*' => []]]);
+```
+
+Webhooks are called when tasks finish (Meilisearch 1.17+):
+
+```php
+$webhook = Meilisearch::createWebhook('https://example.com/meilisearch-hook', ['Authorization' => 'Bearer secret']);
+Meilisearch::updateWebhook($webhook['uuid'], ['url' => 'https://example.com/other']);
+Meilisearch::getWebhooks();
+Meilisearch::deleteWebhook($webhook['uuid']);
+```
+
+API keys, for example a key that can only search (requires the master key):
+
+```php
+$key = Meilisearch::createKey(actions: ['search'], indexes: ['products'], expiresAt: null, options: ['name' => 'Frontend']);
+$key['key']; // the API key
+
+Meilisearch::getKeys();
+Meilisearch::updateKey($key['uid'], ['description' => 'Used by the website']);
+Meilisearch::deleteKey($key['uid']);
+```
 
 ## Error handling
 Every exception thrown by this package extends `Eelcol\LaravelMeilisearch\Exceptions\MeilisearchException`. When Meilisearch answers with an error, a `MeilisearchApiException` (or a more specific subclass, such as `IndexNotFound`, `IndexAlreadyExists`, `DocumentNotFound` or `MissingDocumentId`) is thrown. It contains the details Meilisearch returned:
@@ -708,6 +801,7 @@ The package works with Meilisearch 1.3 and newer. Some features need a newer Mei
 | All features not listed below | 1.3 |
 | Settings `separatorTokens`, `nonSeparatorTokens`, `dictionary` | 1.4 |
 | Filter values containing a backslash | 1.4 |
+| `createSnapshot()` | 1.5 |
 | Setting `proximityPrecision` | 1.6 |
 | `showRankingScoreDetails()` | 1.7 |
 | Setting `searchCutoffMs` | 1.8 |
@@ -716,18 +810,28 @@ The package works with Meilisearch 1.3 and newer. Some features need a newer Mei
 | `locales()` | 1.10 |
 | Federated search: `Meilisearch::federation()` | 1.10 |
 | Federated search: `facetsByIndex()`, `mergeFacets()` | 1.11 |
+| `getBatches()`, `getBatch()`, task filter `reverse` | 1.12 |
 | Settings `facetSearch`, `prefixSearch` | 1.12 |
 | Setting `embedders` | 1.13 |
 | `hybrid()`, `vector()`, `retrieveVectors()`, `similarTo()` | 1.13 |
+| `getDocuments()` with `ids` | 1.14 |
 | Filterable attributes as objects (`attributePatterns` and `features`) | 1.14 |
 | `exhaustiveFacetCount` in facet search | 1.14 |
 | String comparisons in filters, like `whereBetween('date', ['2024-01', '2024-06'])` | 1.15 |
+| `getDocuments()` with `sort`, `export()` | 1.16 |
 | Searchable attributes keep their order when changed | 1.16 |
+| Webhooks | 1.17 |
 | `whereStartsWith()`, `whereNotStartsWith()` | 1.17 |
+| `renameIndex()`, `swapIndex(..., rename: true)` | 1.18 |
 | `whereGeoPolygon()` | 1.22 |
+| `compactIndex()` | 1.23 |
+| `customMetadata` option for documents | 1.26 |
+| `skipCreation` option for documents | 1.31 |
+| `getIndexFields()` | 1.33 |
 | Federated search: `page()` | 1.34 |
 | `showPerformanceDetails()` | 1.35 |
 | Federated search: `distinct()` | 1.40 |
+| `getStats()` options `sizeFormat` and `showInternalDatabaseSizes` | 1.44 |
 | Setting `wordPosition` | 1.58 |
 
 ## Upgrading from 2.x to 3.0
@@ -737,6 +841,7 @@ The package works with Meilisearch 1.3 and newer. Some features need a newer Mei
 - All exceptions extend `MeilisearchException`, so they can be caught at once.
 - Single quotes and backslashes in filter values are now escaped. Filters on values like `O'Neill` used to fail.
 - `meilisearch:set-index-settings` now sends all changed settings in a single task, and nothing when the settings are up to date.
+- `getStats()` and `getTasks()` accept options and filters; `getDocument()`, `deleteDocument()` and `deleteDocuments()` accept string ids. Existing calls keep working.
 
 ## Testing
 The unit tests run without Meilisearch:

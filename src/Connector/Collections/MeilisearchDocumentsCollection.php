@@ -53,9 +53,10 @@ class MeilisearchDocumentsCollection extends MeilisearchCollection
 
     public function getNextPage(): self
     {
+        // the documents routes paginate with offset and limit
         return Meilisearch::getDocuments($this->index, [
-            'page' => ($this->currentPage + 1),
-            'hitsPerPage' => $this->hitsPerPage,
+            'offset' => $this->currentPage() * $this->hitsPerPage,
+            'limit' => $this->hitsPerPage,
         ]);
     }
 }
