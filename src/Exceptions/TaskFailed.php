@@ -2,9 +2,7 @@
 
 namespace Eelcol\LaravelMeilisearch\Exceptions;
 
-use Exception;
-
-class TaskFailed extends Exception
+class TaskFailed extends MeilisearchException
 {
     //
 }

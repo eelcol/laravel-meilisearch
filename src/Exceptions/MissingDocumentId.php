@@ -2,9 +2,7 @@
 
 namespace Eelcol\LaravelMeilisearch\Exceptions;
 
-use Exception;
-
-class MissingDocumentId extends Exception
+class MissingDocumentId extends MeilisearchApiException
 {
     //
 }

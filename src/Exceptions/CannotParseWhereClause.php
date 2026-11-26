@@ -2,9 +2,7 @@
 
 namespace Eelcol\LaravelMeilisearch\Exceptions;
 
-use Exception;
-
-class CannotParseWhereClause extends Exception
+class CannotParseWhereClause extends MeilisearchException
 {
     //
 }

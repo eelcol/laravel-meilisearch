@@ -2,9 +2,7 @@
 
 namespace Eelcol\LaravelMeilisearch\Exceptions;
 
-use Exception;
-
-class CannotSortByAttribute extends Exception
+class CannotSortByAttribute extends MeilisearchException
 {
     //
 }

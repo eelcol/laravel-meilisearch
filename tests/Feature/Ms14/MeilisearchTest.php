@@ -4,7 +4,6 @@ namespace Eelcol\LaravelMeilisearch\Tests\Feature\Ms14;
 
 use Eelcol\LaravelMeilisearch\Connector\Facades\Meilisearch;
 use Eelcol\LaravelMeilisearch\Connector\Facades\MeilisearchQuery;
-use Eelcol\LaravelMeilisearch\Connector\MeilisearchConnector;
 use Eelcol\LaravelMeilisearch\Tests\TestCase;
 
 class MeilisearchTest extends TestCase
@@ -18,15 +17,7 @@ class MeilisearchTest extends TestCase
         }
 
         // create connection
-        $connector = new MeilisearchConnector([
-            'host' => 'http://meilisearch142:7700',
-            'key' => 'test'
-        ]);
-
-        app()->instance(
-            'meilisearch',
-            $connector
-        );
+        $this->useRealMeilisearch();
 
         // create index
         if (Meilisearch::indexExists('products')) {

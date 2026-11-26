@@ -138,7 +138,7 @@ class ParseToSearchFilters
             $this->filter_columns[] = $where['column'];
         }
 
-        return trim("'".$where['column']."' {$where['operator']} " . $value);
+        return trim($this->quote($where['column']) . " {$where['operator']} " . $value);
     }
 
     public function parseMultipleWheres(array $wheres): ?string
@@ -189,7 +189,7 @@ class ParseToSearchFilters
                 $operator = "NOT IN";
             }
 
-            $expression = "'" . $where['column'] . "' " . $operator . " [";
+            $expression = $this->quote($where['column']) . " " . $operator . " [";
             foreach ($where['value'] as $val) {
                 $value = $this->escapeValue($val);
                 $expression .= $value . ",";
@@ -201,7 +201,7 @@ class ParseToSearchFilters
             $expression = "(";
             foreach ($where['value'] as $val) {
                 $value = $this->escapeValue($val);
-                $expression .= "'" . $where['column'] . "' = " . $value . " " . $boolean . " ";
+                $expression .= $this->quote($where['column']) . " = " . $value . " " . $boolean . " ";
             }
 
             $expression = substr($expression, 0, (strlen($boolean) + 2) * -1);
@@ -228,9 +228,18 @@ class ParseToSearchFilters
         }
 
         if (is_string($value)) {
-            $value = "'" . $value . "'";
+            return $this->quote($value);
         }
 
         return $value;
+    }
+
+    /**
+     * Wrap a value or attribute name in single quotes. Backslashes and single quotes
+     * inside it are escaped, as required by the Meilisearch filter syntax.
+     */
+    protected function quote(string $value): string
+    {
+        return "'" . str_replace(['\\', "'"], ['\\\\', "\\'"], $value) . "'";
     }
 }

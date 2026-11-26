@@ -59,44 +59,50 @@ class SetIndexSettings extends Command
 
             // first create the index if it does not exist yet
             if (!Meilisearch::indexExists($index)) {
-                $task = Meilisearch::createIndex($index, $config['primaryKey']);
+                Meilisearch::createIndex($index, $config['primaryKey'] ?? 'id')->wait();
 
-                // now wait till the task is finished
-                $task->checkStatus();
-                while ($task->isNotSucceeded()) {
-                    if ($task->isFailed()) {
-                        trigger_error("Failed creating index!");
-                    }
-
-                    // wait 1 second
-                    sleep(1);
-                    $task->checkStatus();
-                }
-
-                dump("Index '" . $index . "' created...");
+                $this->info("Index '" . $index . "' created");
             }
 
-            // sync filterable, searchable and sortable attributes
-            Meilisearch::syncFilterableAttributes($index, ($config['filters'] ?? []));
-            Meilisearch::syncSearchableAttributes($index, ($config['search'] ?? []));
-            Meilisearch::syncSortableAttributes($index, ($config['sortable'] ?? []));
+            $task = Meilisearch::syncSettings($index, $this->settingsFromConfig($config));
 
-            // sync ranking rules if they are present in the config
-            if (isset($config['ranking'])) {
-                Meilisearch::syncRankingRules($index, $config['ranking']);
+            if (is_null($task)) {
+                $this->line("Settings of index '" . $index . "' are up to date");
+            } else {
+                $this->info("Settings of index '" . $index . "' are being updated (task " . $task->getUid() . ")");
             }
-
-            // set the maximum number of total hits
-            // by default: 10.000
-            $max_total_hits = $config['max_total_hits'] ?? 10000;
-            Meilisearch::setMaxTotalHits($index, $max_total_hits);
-
-            // set the maximum facet values
-            // by default 1.000
-            $max_facet_values = $config['max_values_per_facet'] ?? 1000;
-            Meilisearch::setMaxValuesPerFacet($index, $max_facet_values);
         }
 
         return 0;
+    }
+
+    /**
+     * Translate the index config file into Meilisearch settings.
+     * Any Meilisearch setting can be given under the 'settings' key.
+     */
+    protected function settingsFromConfig(array $config): array
+    {
+        $settings = [
+            'filterableAttributes' => $config['filters'] ?? [],
+            'searchableAttributes' => $config['search'] ?? [],
+            'sortableAttributes' => $config['sortable'] ?? [],
+            // Meilisearch defaults to 1.000 hits and 100 facet values, which is often too limiting
+            'pagination' => ['maxTotalHits' => $config['max_total_hits'] ?? 10000],
+            'faceting' => ['maxValuesPerFacet' => $config['max_values_per_facet'] ?? 1000],
+        ];
+
+        if (isset($config['ranking'])) {
+            $settings['rankingRules'] = $config['ranking'];
+        }
+
+        foreach ($config['settings'] ?? [] as $setting => $value) {
+            if (in_array($setting, ['pagination', 'faceting']) && is_array($value)) {
+                $value = $value + $settings[$setting];
+            }
+
+            $settings[$setting] = $value;
+        }
+
+        return $settings;
     }
 }

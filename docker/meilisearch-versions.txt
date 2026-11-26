@@ -1,0 +1,16 @@
+# Meilisearch versions used by docker/test-matrix.sh when no versions are given.
+# Every version in which a feature used by this package was introduced or changed.
+v1.3    # oldest supported: showRankingScore, sortFacetValuesBy
+v1.4    # separator tokens, dictionary, backslash escaping in filters
+v1.9    # rankingScoreThreshold, distinct search parameter, matchingStrategy frequency
+v1.10   # federated search, localized attributes
+v1.13   # embedders, hybrid and similar search are stable
+v1.14   # filterableAttributes objects, documents by ids
+v1.16   # searchable attribute order is preserved, export
+v1.17   # STARTS WITH, webhooks
+v1.18   # rename index, swap with rename
+v1.23   # index compaction
+v1.35   # showPerformanceDetails
+v1.50   # facet wildcards
+v1.56   # sampledCount facet sorting
+v1.58   # wordPosition setting, latest

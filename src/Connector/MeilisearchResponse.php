@@ -7,6 +7,7 @@ use Countable;
 use Eelcol\LaravelMeilisearch\Connector\Traits\HandlesErrors;
 use Eelcol\LaravelMeilisearch\Exceptions\IndexAlreadyExists;
 use Eelcol\LaravelMeilisearch\Exceptions\IndexNotFound;
+use Eelcol\LaravelMeilisearch\Exceptions\MeilisearchApiException;
 use Eelcol\LaravelMeilisearch\Exceptions\MissingDocumentId;
 use Illuminate\Http\Client\Response;
 use IteratorAggregate;
@@ -22,11 +23,17 @@ class MeilisearchResponse implements ArrayAccess, IteratorAggregate, Countable
      * @throws MissingDocumentId
      * @throws IndexAlreadyExists
      * @throws IndexNotFound
+     * @throws MeilisearchApiException when Meilisearch answers with any other error
      */
     public function __construct(
         protected Response $response
     ) {
-        $this->data = $this->response->json();
+        $json = $this->response->json();
+        $this->data = is_array($json) ? $json : [];
+
+        if ($this->response->failed() && $this->hasError()) {
+            throw $this->toException($this->response->status());
+        }
 
         if (array_key_exists('results', $this->data)) {
             $this->data = $this->data['results'];

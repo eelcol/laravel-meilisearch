@@ -2,30 +2,54 @@
 
 namespace Eelcol\LaravelMeilisearch\Connector\Traits;
 
+use Eelcol\LaravelMeilisearch\Exceptions\DocumentNotFound;
 use Eelcol\LaravelMeilisearch\Exceptions\IndexAlreadyExists;
 use Eelcol\LaravelMeilisearch\Exceptions\IndexNotFound;
+use Eelcol\LaravelMeilisearch\Exceptions\MeilisearchApiException;
 use Eelcol\LaravelMeilisearch\Exceptions\MissingDocumentId;
 
 trait HandlesErrors
 {
     /**
+     * Throw an exception for the error codes this package has a dedicated exception for.
+     *
      * @throws MissingDocumentId
      * @throws IndexNotFound
      * @throws IndexAlreadyExists
      */
     public function checkForErrors(): void
     {
-        if ($this->isErrorIndexAlreadyExists()) {
-            throw new IndexAlreadyExists($this->getErrorMessage());
+        if (
+            $this->isErrorIndexAlreadyExists()
+            || $this->isErrorIndexNotFound()
+            || $this->isErrorMissingDocumentId()
+        ) {
+            throw $this->toException();
         }
+    }
 
-        if ($this->isErrorIndexNotFound()) {
-            throw new IndexNotFound($this->getErrorMessage());
-        }
+    /**
+     * Convert the error to the most specific exception available.
+     */
+    public function toException(int $httpStatus = 0): MeilisearchApiException
+    {
+        $class = match ($this->getErrorCode()) {
+            'index_already_exists' => IndexAlreadyExists::class,
+            'index_not_found' => IndexNotFound::class,
+            'missing_document_id' => MissingDocumentId::class,
+            'document_not_found' => DocumentNotFound::class,
+            default => MeilisearchApiException::class,
+        };
 
-        if ($this->isErrorMissingDocumentId()) {
-            throw new MissingDocumentId($this->getErrorMessage());
-        }
+        $error = $this->getError() ?? [];
+
+        return new $class(
+            $error['message'] ?? 'Unknown Meilisearch error',
+            $error['code'] ?? null,
+            $error['type'] ?? null,
+            $error['link'] ?? null,
+            $httpStatus
+        );
     }
 
     public function hasError(): bool

@@ -35,4 +35,15 @@ return [
     // this can be too limiting. We increase the value to 1.000 by default
     // but you are free to set it to any value you like
     'max_values_per_facet' => 1000,
+
+    // any other Meilisearch index setting, using the names from the Meilisearch documentation:
+    // https://www.meilisearch.com/docs/reference/api/settings
+    // only settings that differ from the current settings are sent to Meilisearch
+    'settings' => [
+        // 'synonyms' => ['phone' => ['smartphone', 'mobile']],
+        // 'stopWords' => ['the', 'a'],
+        // 'distinctAttribute' => 'product_group_id',
+        // 'typoTolerance' => ['minWordSizeForTypos' => ['oneTypo' => 4, 'twoTypos' => 8]],
+        // 'faceting' => ['sortFacetValuesBy' => ['*' => 'count']],
+    ],
 ];

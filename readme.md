@@ -11,27 +11,28 @@ This package deals with these kind of situations. You decide which information t
 
 When using this package, you should determine yourself when and which data you sent to Meilisearch. So if you automatically want to sent models to Meilisearch after a model is saved or created, Laravel Scout might be a better solution.
 
-## Compatibility with Meilisearch
-Currently, this package supports Meilisearch up to version 0.27. Version 0.28 of Meilisearch introduced some breaking changes. A new version of this package compatible with 0.28 will be released soon.
+## Compatibility
+Since version 3.0, this package follows [semantic versioning](https://semver.org) and is no longer tied to a single Meilisearch version. One version of the package supports every Meilisearch version from 1.3 onwards. Features that need a newer Meilisearch version are listed in the table [Features per Meilisearch version](#features-per-meilisearch-version).
+
+| Package version | Meilisearch             | PHP  | Laravel |
+|-----------------|-------------------------|------|---------|
+| ^3.0            | 1.3 and newer (tested up to 1.58) | 8.2+ | 8 – 13  |
+| ~2.3.0          | 1.3                     | 8.1+ | 8 – 13  |
+| ~2.2.0          | 1.2                     | 8.1+ |         |
+| ~2.1.0          | 1.1                     | 8.1+ |         |
+| ~2.0.0          | 0.30 and 1.0            | 8.1+ |         |
+| ^1.0            | 0.28                    |      |         |
+| <=1             | up to 0.27              |      |         |
+
+Every release of 3.x is tested against the Meilisearch versions listed in [docker/meilisearch-versions.txt](docker/meilisearch-versions.txt), see [Testing](#testing).
 
 ## Installation
-Determine which version you need based on the Meilisearch version:
-
-| Meilisearch version | Package version |
-|---------------------|-----------------|
-| Up to 0.27          | <=1             |
-| 0.28                | ^1.0            |
-| 0.30                | ~2.0.0          |
-| 1.0.*               | ~2.0.0          |
-| 1.1.*               | ~2.1.0          |
-| 1.2.*               | ~2.2.0          |
-| 1.3.*               | ~2.3.0          |
-
-So for example, when using Meilisearch 1.0.2, use the following command:
 
 ```
-composer require eelcol/laravel-meilisearch:~2.0.0
+composer require eelcol/laravel-meilisearch:^3.0
 ```
+
+Upgrading from 2.x? Read [Upgrading from 2.x to 3.0](#upgrading-from-2x-to-30).
 
 ### Setup .env
 Change your .env to include the following variables:
@@ -74,6 +75,58 @@ When you want to set the index settings on a different Meilisearch installation,
 
 ```
 php artisan meilisearch:set-index-settings --mshost=http://another-meilisearch-installation:7700 --mskey=secret-key
+```
+
+The command compares the settings in the file with the current settings in Meilisearch and only sends the settings that changed, in a single task. Running it when nothing changed does not trigger any reindexing.
+
+### Index settings
+Besides `search`, `filters`, `sortable`, `ranking`, `max_total_hits` and `max_values_per_facet`, every [Meilisearch index setting](https://www.meilisearch.com/docs/reference/api/settings) can be set in `database/meilisearch/{index}.php` under the `settings` key, using the names from the Meilisearch documentation:
+
+```php
+'settings' => [
+    'synonyms' => ['phone' => ['smartphone', 'mobile']],
+    'stopWords' => ['the', 'a'],
+    'distinctAttribute' => 'product_group_id',
+    'typoTolerance' => ['minWordSizeForTypos' => ['oneTypo' => 4, 'twoTypos' => 8]],
+    'faceting' => ['sortFacetValuesBy' => ['*' => 'count']],
+    'localizedAttributes' => [['attributePatterns' => ['title_nl'], 'locales' => ['nld']]],
+],
+```
+
+Settings can also be managed in code. Every setting has a `get`, `update` and `reset` method:
+
+```php
+Meilisearch::getSynonyms('products');
+Meilisearch::updateSynonyms('products', ['phone' => ['smartphone']]);
+Meilisearch::resetSynonyms('products');
+
+// the same, using the setting name
+Meilisearch::getSetting('products', 'synonyms');
+Meilisearch::updateSetting('products', 'synonyms', ['phone' => ['smartphone']]);
+Meilisearch::resetSetting('products', 'synonyms');
+
+// all settings at once
+Meilisearch::getSettings('products');
+Meilisearch::updateSettings('products', ['stopWords' => ['the'], 'searchCutoffMs' => 150]);
+Meilisearch::resetSettings('products');
+
+// only update what differs from the current settings, returns null when nothing changed
+Meilisearch::syncSettings('products', ['stopWords' => ['the'], 'searchCutoffMs' => 150]);
+```
+
+Available settings: `displayedAttributes`, `searchableAttributes`, `filterableAttributes`, `sortableAttributes`, `rankingRules`, `stopWords`, `synonyms`, `distinctAttribute`, `typoTolerance`, `faceting`, `pagination`, `separatorTokens`, `nonSeparatorTokens`, `dictionary`, `proximityPrecision`, `searchCutoffMs`, `localizedAttributes`, `facetSearch`, `prefixSearch`, `embedders` and `wordPosition`. Some of them need a recent Meilisearch version, see [Features per Meilisearch version](#features-per-meilisearch-version).
+
+Object settings (`typoTolerance`, `faceting`, `pagination`, `embedders` and `wordPosition`) are updated partially: keys you leave out keep their current value.
+
+When syncing, the order of `searchableAttributes`, `rankingRules` and `localizedAttributes` matters, because it determines relevancy. The order of filterable, sortable and displayed attributes, stop words, tokens and dictionary words does not. API keys of embedders are not compared, because Meilisearch only returns them masked: use `updateEmbedders` to change an API key.
+
+Since Meilisearch 1.14, filterable attributes can also be configured per pattern:
+
+```php
+'filters' => [
+    'brand',
+    ['attributePatterns' => ['category_*'], 'features' => ['facetSearch' => true, 'filter' => ['equality' => true, 'comparison' => false]]],
+],
 ```
 
 ## Master data in Meilisearch
@@ -441,3 +494,86 @@ MeilisearchQuery::index('products')
     ->limit(10)
     ->get();
 ```
+
+## Indexes and tasks
+```php
+Meilisearch::getAllIndexes();                    // every index, all pages are fetched
+Meilisearch::indexExists('products');
+Meilisearch::getIndexInformation('products');    // uid, primary key, created and updated date
+Meilisearch::createIndex('products', 'id');
+Meilisearch::deleteIndex('products');
+Meilisearch::swapIndex('products', 'products_new');
+
+// create a new, empty index with the same primary key and settings (embedders excluded)
+Meilisearch::copyIndex('products', 'products_new');
+```
+
+Most write operations in Meilisearch are asynchronous and return a `MeilisearchTask`. Use `wait()` to wait until the task is finished. Without arguments it waits indefinitely, or pass a maximum number of seconds:
+
+```php
+$task = Meilisearch::addDocuments('products', $products);
+
+$task->wait();       // wait until the task succeeded
+$task->wait(30);     // wait at most 30 seconds, throws TaskTimedOut otherwise
+$task->wait(30, 250); // and check the status every 250 milliseconds
+```
+
+`wait()` throws `TaskFailed` when the task fails.
+
+## Error handling
+Every exception thrown by this package extends `Eelcol\LaravelMeilisearch\Exceptions\MeilisearchException`. When Meilisearch answers with an error, a `MeilisearchApiException` (or a more specific subclass, such as `IndexNotFound`, `IndexAlreadyExists`, `DocumentNotFound` or `MissingDocumentId`) is thrown. It contains the details Meilisearch returned:
+
+```php
+use Eelcol\LaravelMeilisearch\Exceptions\MeilisearchApiException;
+
+try {
+    Meilisearch::updateSettings('products', ['rankingRules' => ['unknown']]);
+} catch (MeilisearchApiException $e) {
+    $e->getMessage();     // the message from Meilisearch
+    $e->getErrorCode();   // for example "invalid_settings_ranking_rules"
+    $e->getErrorType();   // for example "invalid_request"
+    $e->getErrorLink();   // link to the Meilisearch documentation
+    $e->getHttpStatus();  // for example 400
+}
+```
+
+## Features per Meilisearch version
+The package works with Meilisearch 1.3 and newer. Some features need a newer Meilisearch version:
+
+| Feature | Minimum Meilisearch version |
+|---------|-----------------------------|
+| All features not listed below | 1.3 |
+| Settings `separatorTokens`, `nonSeparatorTokens`, `dictionary` | 1.4 |
+| Filter values containing a backslash | 1.4 |
+| Setting `proximityPrecision` | 1.6 |
+| Setting `searchCutoffMs` | 1.8 |
+| Setting `localizedAttributes` | 1.10 |
+| Settings `facetSearch`, `prefixSearch` | 1.12 |
+| Setting `embedders` | 1.13 |
+| Filterable attributes as objects (`attributePatterns` and `features`) | 1.14 |
+| Searchable attributes keep their order when changed | 1.16 |
+| Setting `wordPosition` | 1.58 |
+
+## Upgrading from 2.x to 3.0
+- PHP 8.2 or newer is required.
+- Versions no longer follow the Meilisearch version. Require `^3.0` to receive all updates.
+- Errors returned by Meilisearch now throw a `MeilisearchApiException` (or a subclass). Before, most errors were silently returned as data. For example, `getDocument()` for an unknown id now throws `DocumentNotFound`.
+- All exceptions extend `MeilisearchException`, so they can be caught at once.
+- Single quotes and backslashes in filter values are now escaped. Filters on values like `O'Neill` used to fail.
+- `meilisearch:set-index-settings` now sends all changed settings in a single task, and nothing when the settings are up to date.
+
+## Testing
+The unit tests run without Meilisearch:
+
+```
+vendor/bin/phpunit --testsuite Unit
+```
+
+The feature tests need a running Meilisearch instance. `docker/test-matrix.sh` starts a container for each Meilisearch version and runs the complete test suite against it. Without arguments, it uses the versions in `docker/meilisearch-versions.txt`:
+
+```
+docker/test-matrix.sh              # every version in docker/meilisearch-versions.txt
+docker/test-matrix.sh v1.13 v1.58  # specific versions
+```
+
+Tests for features that need a newer Meilisearch version are skipped on older versions.

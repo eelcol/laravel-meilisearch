@@ -13,6 +13,8 @@ use Eelcol\LaravelMeilisearch\Connector\Models\MeilisearchIndexItem;
 use Eelcol\LaravelMeilisearch\Connector\Models\MeilisearchTask;
 use Eelcol\LaravelMeilisearch\Connector\Support\MeilisearchMultiSearch;
 use Eelcol\LaravelMeilisearch\Connector\Support\MeilisearchQuery;
+use Eelcol\LaravelMeilisearch\Connector\Support\SettingsComparator;
+use Eelcol\LaravelMeilisearch\Connector\Traits\ManagesSettings;
 use Eelcol\LaravelMeilisearch\Exceptions\CannotFilterOnAttribute;
 use Eelcol\LaravelMeilisearch\Exceptions\CannotSearchOnAttribute;
 use Eelcol\LaravelMeilisearch\Exceptions\CannotSortByAttribute;
@@ -21,6 +23,7 @@ use Eelcol\LaravelMeilisearch\Exceptions\IndexAlreadyExists;
 use Eelcol\LaravelMeilisearch\Exceptions\IndexNotFound;
 use Eelcol\LaravelMeilisearch\Exceptions\InvalidParameterSupplied;
 use Eelcol\LaravelMeilisearch\Exceptions\InvalidQuery;
+use Eelcol\LaravelMeilisearch\Exceptions\MeilisearchApiException;
 use Eelcol\LaravelMeilisearch\Exceptions\MissingDocumentId;
 use Eelcol\LaravelMeilisearch\Exceptions\NoMeilisearchHostGiven;
 use Eelcol\LaravelMeilisearch\Exceptions\NotEnoughDocumentsToOrderRandomly;
@@ -31,6 +34,8 @@ use Illuminate\Support\Facades\Http;
 
 class MeilisearchConnector
 {
+    use ManagesSettings;
+
     protected PendingRequest $http;
 
     public function __construct(
@@ -76,6 +81,34 @@ class MeilisearchConnector
         }
 
         return new MeilisearchResponse($response);
+    }
+
+    /**
+     * GET a route and return the decoded JSON as is. Unlike request(), the value
+     * may also be a string, number, boolean or null (for example single settings).
+     *
+     * @throws IncorrectMeilisearchKey
+     * @throws MeilisearchApiException
+     */
+    protected function requestValue(string $path, array $query = []): mixed
+    {
+        $response = $this->connection()->get($path, $query);
+
+        if ($response->status() == 403) {
+            throw new IncorrectMeilisearchKey("Incorrect Meilisearch key is given. Enter a blank string to not use a key.");
+        }
+
+        if ($response->failed()) {
+            // throws the matching exception when the body contains a Meilisearch error
+            new MeilisearchResponse($response);
+
+            throw new MeilisearchApiException(
+                "Meilisearch returned HTTP " . $response->status() . " for " . $path,
+                httpStatus: $response->status()
+            );
+        }
+
+        return $response->json();
     }
 
     /**
@@ -245,18 +278,6 @@ class MeilisearchConnector
         return true;
     }
 
-    public function getSettings(string $index): MeilisearchResponse
-    {
-        return $this->request("indexes/" . $index . "/settings");
-    }
-
-    public function updateSettings(string $index, array $settings): MeilisearchTask
-    {
-        return new MeilisearchTask(
-            $this->patchRequest("indexes/" . $index . "/settings", $settings)
-        );
-    }
-
     /**
      * @param string $index
      * @param array|object $data
@@ -296,9 +317,16 @@ class MeilisearchConnector
      */
     public function getDocuments(string $index, array $query = []): MeilisearchDocumentsCollection
     {
-        $response = $this->postRequest("indexes/" . $index . "/documents/fetch", (object) $query);
-        if ($response->hasError()) {
-            throw new InvalidParameterSupplied($response->getErrorMessage());
+        try {
+            $response = $this->postRequest("indexes/" . $index . "/documents/fetch", (object) $query);
+        } catch (MeilisearchApiException $e) {
+            if (get_class($e) !== MeilisearchApiException::class) {
+                throw $e;
+            }
+
+            throw new InvalidParameterSupplied(
+                $e->getMessage(), $e->getErrorCode(), $e->getErrorType(), $e->getErrorLink(), $e->getHttpStatus(), $e
+            );
         }
 
         return new MeilisearchDocumentsCollection(
@@ -501,7 +529,7 @@ class MeilisearchConnector
     {
         $current_attributes = $this->getFilterableAttributes($index)->getData();
 
-        if (! $this->sameValuesIgnoringOrder($attributes, $current_attributes)) {
+        if (! SettingsComparator::sameItemsIgnoringOrder($attributes, $current_attributes)) {
             return $this->updateFilterableAttributes($index, $attributes);
         }
 
@@ -548,7 +576,7 @@ class MeilisearchConnector
     {
         $current_attributes = $this->getSortableAttributes($index)->getData();
 
-        if (! $this->sameValuesIgnoringOrder($attributes, $current_attributes)) {
+        if (! SettingsComparator::sameItemsIgnoringOrder($attributes, $current_attributes)) {
             return $this->updateSortableAttributes($index, $attributes);
         }
 
@@ -577,19 +605,6 @@ class MeilisearchConnector
         }
 
         return null;
-    }
-
-    /**
-     * Compare two lists as sets, without modifying the lists themselves.
-     */
-    protected function sameValuesIgnoringOrder(array $a, $b): bool
-    {
-        $b = (array) $b;
-
-        sort($a);
-        sort($b);
-
-        return $a === $b;
     }
 
     public function setMaxTotalHits(string $index, int $max_total_hits): MeilisearchTask

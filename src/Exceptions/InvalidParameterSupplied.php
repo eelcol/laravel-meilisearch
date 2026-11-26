@@ -2,9 +2,7 @@
 
 namespace Eelcol\LaravelMeilisearch\Exceptions;
 
-use Exception;
-
-class InvalidParameterSupplied extends Exception
+class InvalidParameterSupplied extends MeilisearchApiException
 {
     //
 }

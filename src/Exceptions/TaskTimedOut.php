@@ -2,9 +2,7 @@
 
 namespace Eelcol\LaravelMeilisearch\Exceptions;
 
-use Exception;
-
-class TaskTimedOut extends Exception
+class TaskTimedOut extends MeilisearchException
 {
     //
 }

@@ -2,10 +2,10 @@
 
 namespace Eelcol\LaravelMeilisearch\Exceptions;
 
-use Exception;
+
 use Throwable;
 
-class OrWhereTopLevelNotSupported extends Exception
+class OrWhereTopLevelNotSupported extends MeilisearchException
 {
     public function __construct($message = "", $code = 0, ?Throwable $previous = null)
     {

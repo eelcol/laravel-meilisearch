@@ -2,9 +2,7 @@
 
 namespace Eelcol\LaravelMeilisearch\Exceptions;
 
-use Exception;
-
-class IndexNotFound extends Exception
+class IndexNotFound extends MeilisearchApiException
 {
     //
 }

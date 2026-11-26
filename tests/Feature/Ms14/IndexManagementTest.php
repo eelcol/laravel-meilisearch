@@ -3,7 +3,6 @@
 namespace Eelcol\LaravelMeilisearch\Tests\Feature\Ms14;
 
 use Eelcol\LaravelMeilisearch\Connector\Facades\Meilisearch;
-use Eelcol\LaravelMeilisearch\Connector\MeilisearchConnector;
 use Eelcol\LaravelMeilisearch\Tests\TestCase;
 
 class IndexManagementTest extends TestCase
@@ -14,10 +13,7 @@ class IndexManagementTest extends TestCase
     {
         parent::setUp();
 
-        app()->instance('meilisearch', new MeilisearchConnector([
-            'host' => 'http://meilisearch142:7700',
-            'key' => 'test',
-        ]));
+        $this->useRealMeilisearch();
 
         $this->cleanUp();
     }
@@ -38,7 +34,7 @@ class IndexManagementTest extends TestCase
             }
         }
 
-        $task?->wait(30);
+        $task?->wait(60);
     }
 
     public function testIndexesBeyondTheFirstPageAreFound()
@@ -46,7 +42,7 @@ class IndexManagementTest extends TestCase
         for ($i = 1; $i <= 25; $i++) {
             $task = Meilisearch::createIndex(self::PREFIX . str_pad($i, 2, '0', STR_PAD_LEFT), 'id');
         }
-        $task->wait(30);
+        $task->wait(60);
 
         $uids = Meilisearch::getAllIndexes()->map(fn ($index) => $index->getUid());
 
@@ -61,7 +57,7 @@ class IndexManagementTest extends TestCase
         $source = self::PREFIX . 'source';
         $copy = self::PREFIX . 'copy';
 
-        Meilisearch::createIndex($source, 'sku')->wait(30);
+        Meilisearch::createIndex($source, 'sku')->wait(60);
         Meilisearch::updateSettings($source, [
             'rankingRules' => ['sort', 'words', 'typo', 'proximity', 'attribute', 'exactness'],
             'searchableAttributes' => ['title', 'brand'],
@@ -72,7 +68,7 @@ class IndexManagementTest extends TestCase
             'distinctAttribute' => 'brand',
             'pagination' => ['maxTotalHits' => 5000],
             'faceting' => ['maxValuesPerFacet' => 250],
-        ])->wait(30);
+        ])->wait(60);
 
         $this->assertTrue(Meilisearch::copyIndex($source, $copy));
 
@@ -92,7 +88,7 @@ class IndexManagementTest extends TestCase
         $source = self::PREFIX . 'plain';
         $copy = self::PREFIX . 'plain_copy';
 
-        Meilisearch::createIndex($source, 'id')->wait(30);
+        Meilisearch::createIndex($source, 'id')->wait(60);
 
         $this->assertTrue(Meilisearch::copyIndex($source, $copy));
         $this->assertEquals(

@@ -2,9 +2,7 @@
 
 namespace Eelcol\LaravelMeilisearch\Exceptions;
 
-use Exception;
-
-class InvalidWhereBoolean extends Exception
+class InvalidWhereBoolean extends MeilisearchException
 {
     //
 }
