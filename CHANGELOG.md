@@ -18,6 +18,7 @@ Requires PHP 8.2 or newer. Supports Meilisearch 1.3 and newer, tested up to 1.58
 - Vector and hybrid search: `hybrid`, `vector`, `retrieveVectors`, and `similarTo` for similar documents.
 - Filters: `whereBetween`, `whereExists`, `whereNotExists`, `whereStartsWith`, `whereNotStartsWith`, `whereRaw`, `orWhereRaw`, `whereGeoRadius`, `whereGeoBoundingBox`, `whereGeoPolygon`, and sorting with `orderByGeoDistance`.
 - Federated search with `Meilisearch::federation()`: weights per query, `limit`, `page`, `facetsByIndex`, `mergeFacets` and `distinct`.
+- Text filters: `whereHasWords`, `whereDoesntHaveWords`, `whereContains` and `whereDoesntContain` filter on whole words, word sequences and parts of words. Declared with the `HasMeilisearchTextFilters` trait on Eloquent models, `'model'` or `'text_filters'` in the index config, or `Meilisearch::withTextFilters()` for arrays. Works on all supported Meilisearch versions; uses fewer values on 1.17+.
 - `facetValues()` on the query builder, and an options argument for `searchFacetValues()`.
 - Documents: `updateDocument(s)` for partial updates, `deleteAllDocuments`, options `primaryKey`, `customMetadata` and `skipCreation`, string ids, and query options for `getDocument`.
 - Indexes: `renameIndex`, `swapIndexes`, `swapIndex(..., rename: true)`, `updatePrimaryKey`, `compactIndex` and `getIndexFields`.
@@ -33,6 +34,7 @@ Requires PHP 8.2 or newer. Supports Meilisearch 1.3 and newer, tested up to 1.58
 - The development container uses PHP 8.4.
 
 ### Fixed
+- A request to a route that does not exist in the Meilisearch version (HTTP 404 without body) now throws a `MeilisearchApiException` instead of returning an empty result.
 - `MeilisearchDocumentsCollection::getNextPage()` sent page parameters that the documents route does not accept.
 - Single quotes and backslashes in filter values and attribute names are escaped.
 - The extra queries for disjunctive facets (`keepFacetsInMetadata`) now use the same `searchOnAttributes`, matching strategy, locales and hybrid settings as the main query, so the facet counts match.

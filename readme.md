@@ -472,6 +472,116 @@ Comparisons (`<`, `>`, `whereBetween`, ...) on strings, like dates in the format
 
 Values are escaped automatically, so `where('brand', '=', "O'Neill")` works. `whereRaw` is added as is.
 
+### Text filters: whole words and parts of words
+Meilisearch filters compare complete values: `where('title', '=', 'MacBook')` only matches a title that is exactly "MacBook". Text filters make it possible to filter on the words *in* an attribute, like `LIKE '%...%'` in SQL, and especially to leave out documents that contain certain words:
+
+```php
+MeilisearchQuery::index('products')
+    ->whereHasWords('title', 'macbook air')     // contains the words "macbook air", next to each other
+    ->whereDoesntHaveWords('title', 'hoes')     // but not the word "hoes"
+    ->get();
+
+MeilisearchQuery::index('products')
+    ->whereContains('title', 'koffiemachine')   // a word contains "koffiemachine"
+    ->whereDoesntContain('title', 'melk')       // no word contains "melk", so also no "melkopschuimer"
+    ->get();
+```
+
+| Method | Matches | Example |
+|--------|---------|---------|
+| `whereHasWords($attribute, $words)` | Whole words, in this order and next to each other. | `'mini'` matches "Big Green Egg Mini", not "Big Green Egg MiniMax". `'no 5'` matches "Chanel No 5". |
+| `whereDoesntHaveWords($attribute, $words)` | Leaves out documents with these whole words next to each other. | `'pro'` leaves out "iPhone 11 Pro", not "iPhone 11 screen protector". |
+| `whereContains($attribute, $text)` | A word contains the text. With several words, every word must be found somewhere, in any order. | `'1000xm'` matches "Sony WH-1000XM5". `'prestige pro'` means "prestige" and "pro". |
+| `whereDoesntContain($attribute, $text)` | Leaves out documents where a word contains the text. With several words, documents that contain all of them are left out. | `'pro'` leaves out "iPhone 11 Pro" and "iPhone 11 screen protector". |
+
+Uppercase and lowercase are ignored. Everything that is not a letter or a number separates words, so "WH-1000XM5" consists of the words "wh" and "1000xm5". These text filters can be combined with all other filters, also inside closures. To filter on the start of the complete value, use `whereStartsWith('title', 'Apple iPhone 11')` (Meilisearch 1.17+).
+
+#### How it works
+Meilisearch cannot do this by itself, so the package stores extra fields with every document and filters on those:
+
+- `title__words`: every sequence of consecutive words in the title: "ticket", "ticket to", "ticket to ride", "to", "to ride", "ride".
+- `title__contains`: the parts of every word, see [Meilisearch versions](#text-filters-and-meilisearch-versions).
+
+These fields are only filterable: they do not influence search results and relevancy. They are removed from search results and `getDocument(s)`, so you will not see them in your application.
+
+#### Setup with an Eloquent model
+Add the `HasMeilisearchTextFilters` trait to the Eloquent model you send to Meilisearch, and declare the attributes:
+
+```php
+use Eelcol\LaravelMeilisearch\Concerns\HasMeilisearchTextFilters;
+
+class Product extends Model
+{
+    use HasMeilisearchTextFilters;
+
+    protected array $meilisearchTextFilters = [
+        'title' => ['words', 'contains'],   // both types
+        'brand' => 'contains',              // or only one
+    ];
+}
+```
+
+Every time the model is sent with `addDocument(s)` or `updateDocument(s)`, the fields are generated from the data the model sends to Meilisearch (`toMeilisearch()`, `toSearchableArray()` or `toArray()`), so the attributes must be part of that data. This works for every index the model is sent to, also for a copy like `products_new`.
+
+Then point the index config to the model, so `meilisearch:set-index-settings` makes the fields filterable:
+
+```php
+// database/meilisearch/products.php
+'model' => App\Models\Product::class,
+'search' => ['title', 'description'],
+```
+
+`'model'` must be the **Eloquent model** with the trait, the class whose data is sent to Meilisearch. It is not a class that you use with `castAs()` to receive search results.
+
+List the searchable attributes in `'search'`. With the default (all attributes), the generated fields would also be searched, which affects relevancy. The command warns about this.
+
+#### Setup with arrays
+When you send arrays instead of models, add the fields with `withTextFilters()`. It accepts one document or a list of documents:
+
+```php
+$documents = Meilisearch::withTextFilters($documents, ['title' => ['words', 'contains']]);
+
+Meilisearch::addDocuments('products', $documents);
+Meilisearch::updateDocuments('products', Meilisearch::withTextFilters($changes, ['title']));  // ['title'] means both types
+```
+
+Documents without the attribute are left alone, so a partial update without `title` keeps the stored fields. Declare the same attributes in the index config instead of `'model'`:
+
+```php
+// database/meilisearch/products.php
+'text_filters' => ['title' => ['words', 'contains']],
+```
+
+#### Text filters and Meilisearch versions
+Text filters work with every supported Meilisearch version. Only the way parts of words are stored differs:
+
+| Meilisearch | Stored in `title__contains` | `whereContains` filters with | Values for "europa" |
+|-------------|-----------------------------|------------------------------|---------------------|
+| 1.17 and newer | The suffixes of every word | `STARTS WITH` | europa, uropa, ropa, opa, pa |
+| Older than 1.17 | Every part of every word | `=` | eu, eur, euro, europ, europa, ur, uro, ... pa |
+
+Since Meilisearch 1.17, a filter like `title__contains STARTS WITH 'rop'` finds "europa" through the suffix "ropa", which needs far fewer values: about one value per letter instead of one value per combination of letters. The package detects the version automatically. Data written for an older version keeps working after upgrading Meilisearch, because every part of a word also starts with the text that is searched for. To use the more compact storage after upgrading, send the documents again.
+
+The other way around does not work: documents written for Meilisearch 1.17+ and moved to an older version (with a dump or export) cannot be found with `whereContains`. Should you ever need that, set `'strategy' => 'substrings'`, which works on every version, and send the documents again.
+
+#### Options
+In `config/meilisearch.php`:
+
+```php
+'text_filters' => [
+    'strategy' => 'auto',          // 'suffixes' (1.17+), 'substrings' (all versions), or 'auto'
+    'max_phrase_words' => 10,      // maximum words in a stored sequence, null for no maximum
+    'min_length' => 2,             // minimum length of a part of a word
+],
+```
+
+- `max_phrase_words` limits the number of values for long titles: a title of 20 words has 210 sequences without a maximum, 155 with a maximum of 10. Longer phrases in `whereHasWords()` still work: they are split into overlapping sequences that must all be present.
+- `min_length`: parts of words shorter than this are not stored. Words that are shorter are stored as a whole.
+- After changing these options, send all documents to Meilisearch again.
+
+#### Costs
+The extra fields make the index larger and indexing slower, so only declare text filters for attributes you filter on, usually short ones like a title or brand name. Since Meilisearch 1.14, the package turns off facet search and comparisons for these fields, which keeps the extra size down.
+
 ### Geo search
 Add a `_geo` attribute with `lat` and `lng` to your documents, and make `_geo` filterable and/or sortable:
 
@@ -822,6 +932,7 @@ The package works with Meilisearch 1.3 and newer. Some features need a newer Mei
 | Searchable attributes keep their order when changed | 1.16 |
 | Webhooks | 1.17 |
 | `whereStartsWith()`, `whereNotStartsWith()` | 1.17 |
+| Text filters store fewer values (suffixes instead of all parts of words) | 1.17 |
 | `renameIndex()`, `swapIndex(..., rename: true)` | 1.18 |
 | `whereGeoPolygon()` | 1.22 |
 | `compactIndex()` | 1.23 |

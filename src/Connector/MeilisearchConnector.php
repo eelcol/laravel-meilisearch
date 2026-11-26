@@ -15,6 +15,7 @@ use Eelcol\LaravelMeilisearch\Connector\Support\MeilisearchFederatedSearch;
 use Eelcol\LaravelMeilisearch\Connector\Support\MeilisearchMultiSearch;
 use Eelcol\LaravelMeilisearch\Connector\Support\MeilisearchQuery;
 use Eelcol\LaravelMeilisearch\Connector\Support\SettingsComparator;
+use Eelcol\LaravelMeilisearch\Connector\Support\TextFilters;
 use Eelcol\LaravelMeilisearch\Connector\Traits\ManagesInstance;
 use Eelcol\LaravelMeilisearch\Connector\Traits\ManagesSettings;
 use Eelcol\LaravelMeilisearch\Exceptions\CannotFilterOnAttribute;
@@ -41,6 +42,8 @@ class MeilisearchConnector
     use ManagesInstance;
 
     protected PendingRequest $http;
+
+    protected ?string $textFilterStrategy = null;
 
     public function __construct(
         protected array $connection_data
@@ -423,9 +426,9 @@ class MeilisearchConnector
      */
     public function getDocument(string $index, string|int $id, array $query = []): MeilisearchDocument
     {
-        return new MeilisearchDocument(
-            $this->request("indexes/" . $index . "/documents/" . rawurlencode((string) $id), $this->queryParameters($query))
-        );
+        $response = $this->request("indexes/" . $index . "/documents/" . rawurlencode((string) $id), $this->queryParameters($query));
+
+        return MeilisearchDocument::fromArray(TextFilters::strip($response->getData()));
     }
 
     /**
@@ -820,6 +823,10 @@ class MeilisearchConnector
 
     protected function transformData(mixed $data): array
     {
+        $textFilters = is_object($data) && method_exists($data, 'getMeilisearchTextFilters')
+            ? $data->getMeilisearchTextFilters()
+            : [];
+
         if (is_object($data) && method_exists($data, 'toMeilisearch')) {
             $data = $data->toMeilisearch();
         } elseif (is_object($data) && method_exists($data, 'toSearchableArray')) {
@@ -830,6 +837,89 @@ class MeilisearchConnector
 
         $data += ['updated_at' => now()->format('Y-m-d H:i:s')];
 
+        if (!empty($textFilters)) {
+            $data = $this->addTextFilterFields($data, $textFilters);
+        }
+
         return $data;
+    }
+
+    /**
+     * Add the fields for text filters (whereHasWords, whereContains, ...) to one document
+     * or a list of documents. Models with the HasMeilisearchTextFilters trait get them automatically.
+     *
+     *     Meilisearch::withTextFilters($documents, ['title' => ['words', 'contains']]);
+     *
+     * @param array $documents one document, or a list of documents
+     * @param array $attributes for example ['title'] for both types, or ['title' => 'contains']
+     */
+    public function withTextFilters(array $documents, array $attributes): array
+    {
+        if (!array_is_list($documents)) {
+            return $this->addTextFilterFields($documents, $attributes);
+        }
+
+        return array_map(fn (array $document) => $this->addTextFilterFields($document, $attributes), $documents);
+    }
+
+    /**
+     * The filterableAttributes entries for the generated text filter fields. On Meilisearch 1.14+
+     * facet search and comparisons are turned off for these fields, which keeps the index smaller.
+     */
+    public function getTextFilterFilterableAttributes(array $attributes): array
+    {
+        $fields = TextFilters::fieldNames($attributes);
+
+        if (version_compare(ltrim($this->getVersion(), 'v'), '1.14', '<')) {
+            return $fields;
+        }
+
+        return [[
+            'attributePatterns' => $fields,
+            'features' => ['facetSearch' => false, 'filter' => ['equality' => true, 'comparison' => false]],
+        ]];
+    }
+
+    protected function addTextFilterFields(array $document, array $attributes): array
+    {
+        return TextFilters::addFields(
+            $document,
+            $attributes,
+            ['strategy' => $this->getTextFilterStrategy()] + $this->getTextFilterOptions()
+        );
+    }
+
+    /**
+     * The options from the 'text_filters' key in config/meilisearch.php, with defaults.
+     */
+    public function getTextFilterOptions(): array
+    {
+        return ($this->connection_data['text_filters'] ?? []) + TextFilters::DEFAULTS;
+    }
+
+    /**
+     * How parts of words are stored and filtered: 'suffixes' with STARTS WITH (Meilisearch 1.17+)
+     * or 'substrings' with = (older versions). With 'auto', the version of the server decides.
+     */
+    public function getTextFilterStrategy(): string
+    {
+        if (!is_null($this->textFilterStrategy)) {
+            return $this->textFilterStrategy;
+        }
+
+        $strategy = $this->getTextFilterOptions()['strategy'];
+
+        if ($strategy === 'auto') {
+            $version = ltrim($this->getVersion(), 'v');
+            $strategy = version_compare($version, '1.17', '>=')
+                ? TextFilters::STRATEGY_SUFFIXES
+                : TextFilters::STRATEGY_SUBSTRINGS;
+        }
+
+        if (!in_array($strategy, [TextFilters::STRATEGY_SUFFIXES, TextFilters::STRATEGY_SUBSTRINGS], true)) {
+            throw new \InvalidArgumentException("Unknown text filter strategy '{$strategy}', use auto, suffixes or substrings");
+        }
+
+        return $this->textFilterStrategy = $strategy;
     }
 }

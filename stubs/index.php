@@ -36,6 +36,14 @@ return [
     // but you are free to set it to any value you like
     'max_values_per_facet' => 1000,
 
+    // Text filters (whereHasWords, whereContains, ...), see "Text filters" in the readme.
+    // Point 'model' to the Eloquent model that is sent to Meilisearch and uses the
+    // HasMeilisearchTextFilters trait. Not to a class that is used with castAs() for search results.
+    // 'model' => \App\Models\Product::class,
+
+    // or declare them here, when you send arrays instead of models:
+    // 'text_filters' => ['title' => ['words', 'contains']],
+
     // any other Meilisearch index setting, using the names from the Meilisearch documentation:
     // https://www.meilisearch.com/docs/reference/api/settings
     // only settings that differ from the current settings are sent to Meilisearch

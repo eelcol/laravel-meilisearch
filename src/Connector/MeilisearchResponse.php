@@ -31,8 +31,17 @@ class MeilisearchResponse implements ArrayAccess, IteratorAggregate, Countable
         $json = $this->response->json();
         $this->data = is_array($json) ? $json : [];
 
-        if ($this->response->failed() && $this->hasError()) {
-            throw $this->toException($this->response->status());
+        if ($this->response->failed()) {
+            if ($this->hasError()) {
+                throw $this->toException($this->response->status());
+            }
+
+            // for example a route that does not exist in this Meilisearch version
+            throw new MeilisearchApiException(
+                "Meilisearch returned HTTP " . $this->response->status()
+                    . ($this->response->status() === 404 ? ": this route does not exist, the Meilisearch version may be too old for this feature" : ""),
+                httpStatus: $this->response->status()
+            );
         }
 
         if (array_key_exists('results', $this->data)) {

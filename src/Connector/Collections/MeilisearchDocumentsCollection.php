@@ -6,6 +6,7 @@ use Eelcol\LaravelMeilisearch\Connector\Facades\Meilisearch;
 use Eelcol\LaravelMeilisearch\Connector\MeilisearchResponse;
 use Eelcol\LaravelMeilisearch\Connector\Models\MeilisearchDocument;
 use Eelcol\LaravelMeilisearch\Connector\Support\MeilisearchCollection;
+use Eelcol\LaravelMeilisearch\Connector\Support\TextFilters;
 use IteratorAggregate;
 
 /**
@@ -29,7 +30,7 @@ class MeilisearchDocumentsCollection extends MeilisearchCollection
 
         $data = [];
         foreach ($results as $item) {
-            $data[] = MeilisearchDocument::fromArray($item);
+            $data[] = MeilisearchDocument::fromArray(TextFilters::strip($item));
         }
 
         $this->data = collect($data);

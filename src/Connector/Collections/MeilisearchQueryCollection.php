@@ -4,6 +4,7 @@ namespace Eelcol\LaravelMeilisearch\Connector\Collections;
 
 use Eelcol\LaravelMeilisearch\Connector\Models\MeilisearchDocument;
 use Eelcol\LaravelMeilisearch\Connector\Support\MeilisearchCollection;
+use Eelcol\LaravelMeilisearch\Connector\Support\TextFilters;
 use Illuminate\Http\Client\Response;
 use IteratorAggregate;
 
@@ -49,7 +50,7 @@ class MeilisearchQueryCollection extends MeilisearchCollection
         }
 
         $this->data = collect(array_map(function ($item) {
-            return MeilisearchDocument::fromArray($item);
+            return MeilisearchDocument::fromArray(TextFilters::strip($item));
         }, $hits));
     }
 

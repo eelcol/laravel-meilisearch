@@ -2,6 +2,7 @@
 
 namespace Eelcol\LaravelMeilisearch\Connector\Support\Concerns;
 
+use Eelcol\LaravelMeilisearch\Connector\Support\TextFilters;
 use Eelcol\LaravelMeilisearch\Exceptions\OrWhereTopLevelNotSupported;
 use InvalidArgumentException;
 
@@ -74,6 +75,60 @@ trait HasAdvancedFilters
 
         $this->whereRaw($expression);
         $this->wheres[array_key_last($this->wheres)]['boolean'] = 'OR';
+
+        return $this;
+    }
+
+    /**
+     * Documents where the attribute contains these whole words, in this order and next to each other.
+     * "mini" does not match "minimax". Needs text filters on the attribute, see the readme.
+     */
+    public function whereHasWords(string $column, string $words): self
+    {
+        return $this->addTextFilter(TextFilters::WORDS, $column, $words, false);
+    }
+
+    /**
+     * Documents where the attribute does not contain these whole words next to each other.
+     */
+    public function whereDoesntHaveWords(string $column, string $words): self
+    {
+        return $this->addTextFilter(TextFilters::WORDS, $column, $words, true);
+    }
+
+    /**
+     * Documents where a word in the attribute contains the given text, like SQL LIKE '%text%'
+     * within a word: "1000xm" matches "WH-1000XM5". With several words, every word must be found.
+     * Needs text filters on the attribute, see the readme.
+     */
+    public function whereContains(string $column, string $text): self
+    {
+        return $this->addTextFilter(TextFilters::CONTAINS, $column, $text, false);
+    }
+
+    /**
+     * Documents where no word in the attribute contains the given text:
+     * whereDoesntContain('title', 'melk') also leaves out "melkopschuimer".
+     * With several words, documents that contain all of them are left out.
+     */
+    public function whereDoesntContain(string $column, string $text): self
+    {
+        return $this->addTextFilter(TextFilters::CONTAINS, $column, $text, true);
+    }
+
+    protected function addTextFilter(string $type, string $column, string $value, bool $negate): self
+    {
+        if (empty(TextFilters::tokenize($value))) {
+            throw new InvalidArgumentException("The text for a text filter on '{$column}' contains no words");
+        }
+
+        $this->wheres[] = [
+            'text_filter' => $type,
+            'column' => $column,
+            'value' => $value,
+            'negate' => $negate,
+            'boolean' => 'AND',
+        ];
 
         return $this;
     }

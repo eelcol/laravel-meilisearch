@@ -4,7 +4,10 @@ namespace Eelcol\LaravelMeilisearch\Commands;
 
 use Eelcol\LaravelMeilisearch\Connector\Facades\Meilisearch;
 use Eelcol\LaravelMeilisearch\Connector\MeilisearchConnector;
+use Eelcol\LaravelMeilisearch\Concerns\HasMeilisearchTextFilters;
+use Eelcol\LaravelMeilisearch\Connector\Support\TextFilters;
 use Illuminate\Console\Command;
+use InvalidArgumentException;
 use Illuminate\Support\Facades\File;
 
 class SetIndexSettings extends Command
@@ -95,6 +98,21 @@ class SetIndexSettings extends Command
             $settings['rankingRules'] = $config['ranking'];
         }
 
+        $textFilters = $this->textFiltersFromConfig($config);
+        if (!empty($textFilters)) {
+            $settings['filterableAttributes'] = array_merge(
+                $settings['filterableAttributes'],
+                Meilisearch::getTextFilterFilterableAttributes($textFilters)
+            );
+
+            if (empty($settings['searchableAttributes']) || in_array('*', $settings['searchableAttributes'], true)) {
+                $this->warn(
+                    "Index uses text filters, but 'search' does not list the searchable attributes. "
+                    . "The generated *__words and *__contains fields will then also be searched, which affects relevancy."
+                );
+            }
+        }
+
         foreach ($config['settings'] ?? [] as $setting => $value) {
             if (in_array($setting, ['pagination', 'faceting']) && is_array($value)) {
                 $value = $value + $settings[$setting];
@@ -104,5 +122,32 @@ class SetIndexSettings extends Command
         }
 
         return $settings;
+    }
+
+    /**
+     * Text filters from the Eloquent model in 'model' and/or the 'text_filters' key.
+     */
+    protected function textFiltersFromConfig(array $config): array
+    {
+        $textFilters = $config['text_filters'] ?? [];
+
+        if (isset($config['model'])) {
+            $model = $config['model'];
+
+            if (!class_exists($model) || !method_exists($model, 'getMeilisearchTextFilters')) {
+                throw new InvalidArgumentException(
+                    "'model' must be the Eloquent model that is sent to Meilisearch and uses the "
+                    . HasMeilisearchTextFilters::class . " trait, '{$model}' does not. "
+                    . "Note: this is not a class used with castAs() for search results."
+                );
+            }
+
+            $textFilters = array_merge(
+                TextFilters::normalizeDeclaration((new $model())->getMeilisearchTextFilters()),
+                TextFilters::normalizeDeclaration($textFilters)
+            );
+        }
+
+        return $textFilters;
     }
 }

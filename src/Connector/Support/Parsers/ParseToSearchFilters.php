@@ -2,7 +2,9 @@
 
 namespace Eelcol\LaravelMeilisearch\Connector\Support\Parsers;
 
+use Eelcol\LaravelMeilisearch\Connector\Facades\Meilisearch;
 use Eelcol\LaravelMeilisearch\Connector\Support\MeilisearchQuery;
+use Eelcol\LaravelMeilisearch\Connector\Support\TextFilters;
 use Eelcol\LaravelMeilisearch\Exceptions\CannotParseWhereClause;
 
 class ParseToSearchFilters
@@ -89,6 +91,10 @@ class ParseToSearchFilters
             return $where['raw'];
         }
 
+        if (isset($where['text_filter'])) {
+            return $this->parseTextFilter($where);
+        }
+
         if (isset($where['column']) && isset($where['operator'])) {
             if ($this->isColumnExcluded($where['column'])) {
                 return null;
@@ -173,6 +179,29 @@ class ParseToSearchFilters
         $expression .= ")";
 
         return $expression;
+    }
+
+    protected function parseTextFilter(array $where): string
+    {
+        $connector = Meilisearch::getFacadeRoot();
+        $words = TextFilters::tokenize($where['value']);
+        $field = $this->quote(TextFilters::fieldName($where['column'], $where['text_filter']));
+
+        if ($where['text_filter'] === TextFilters::WORDS) {
+            $phrases = TextFilters::phrasesToMatch($words, $connector->getTextFilterOptions()['max_phrase_words']);
+            $conditions = array_map(fn ($phrase) => $field . ' = ' . $this->quote($phrase), $phrases);
+        } else {
+            $operator = $connector->getTextFilterStrategy() === TextFilters::STRATEGY_SUFFIXES ? 'STARTS WITH' : '=';
+            $conditions = array_map(fn ($word) => $field . ' ' . $operator . ' ' . $this->quote($word), array_values(array_unique($words)));
+        }
+
+        $expression = implode(' AND ', $conditions);
+
+        if ($where['negate']) {
+            return 'NOT (' . $expression . ')';
+        }
+
+        return count($conditions) > 1 ? '(' . $expression . ')' : $expression;
     }
 
     protected function parseBetween(array $where): string
