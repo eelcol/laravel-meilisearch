@@ -466,10 +466,7 @@ class MeilisearchConnector
     {
         $current_attributes = $this->getFilterableAttributes($index)->getData();
 
-        array_multisort($attributes);
-        array_multisort($current_attributes);
-
-        if (serialize($attributes) != serialize($current_attributes)) {
+        if (! $this->sameValuesIgnoringOrder($attributes, $current_attributes)) {
             return $this->updateFilterableAttributes($index, $attributes);
         }
 
@@ -492,10 +489,8 @@ class MeilisearchConnector
     {
         $current_attributes = $this->getSearchableAttributes($index)->getData();
 
-        array_multisort($attributes);
-        array_multisort($current_attributes);
-
-        if (serialize($attributes) != serialize($current_attributes)) {
+        // order is meaningful for searchable attributes: earlier attributes rank higher
+        if (array_values($attributes) !== array_values((array) $current_attributes)) {
             return $this->updateSearchableAttributes($index, $attributes);
         }
 
@@ -518,10 +513,7 @@ class MeilisearchConnector
     {
         $current_attributes = $this->getSortableAttributes($index)->getData();
 
-        array_multisort($attributes);
-        array_multisort($current_attributes);
-
-        if (serialize($attributes) != serialize($current_attributes)) {
+        if (! $this->sameValuesIgnoringOrder($attributes, $current_attributes)) {
             return $this->updateSortableAttributes($index, $attributes);
         }
 
@@ -544,14 +536,25 @@ class MeilisearchConnector
     {
         $current_rules = $this->getRankingRules($index)->getData();
 
-        array_multisort($rules);
-        array_multisort($current_rules);
-
-        if (serialize($rules) != serialize($current_rules)) {
+        // order is meaningful for ranking rules: they are applied in sequence
+        if (array_values($rules) !== array_values((array) $current_rules)) {
             return $this->updateRankingRules($index, $rules);
         }
 
         return null;
+    }
+
+    /**
+     * Compare two lists as sets, without modifying the lists themselves.
+     */
+    protected function sameValuesIgnoringOrder(array $a, $b): bool
+    {
+        $b = (array) $b;
+
+        sort($a);
+        sort($b);
+
+        return $a === $b;
     }
 
     public function setMaxTotalHits(string $index, int $max_total_hits): MeilisearchTask
