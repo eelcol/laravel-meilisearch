@@ -24,6 +24,7 @@ use Eelcol\LaravelMeilisearch\Exceptions\InvalidQuery;
 use Eelcol\LaravelMeilisearch\Exceptions\MissingDocumentId;
 use Eelcol\LaravelMeilisearch\Exceptions\NoMeilisearchHostGiven;
 use Eelcol\LaravelMeilisearch\Exceptions\NotEnoughDocumentsToOrderRandomly;
+use Eelcol\LaravelMeilisearch\Exceptions\TaskFailed;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
@@ -125,16 +126,41 @@ class MeilisearchConnector
         return new MeilisearchResponse($response);
     }
 
+    /**
+     * Get all indexes. Meilisearch paginates this endpoint (20 per page by default),
+     * so all pages are fetched.
+     */
     public function getAllIndexes(): MeilisearchIndexCollection
     {
-        return new MeilisearchIndexCollection($this->request("indexes"));
+        $limit = 100;
+        $offset = 0;
+        $indexes = [];
+
+        do {
+            $response = $this->request("indexes", ['limit' => $limit, 'offset' => $offset]);
+
+            foreach ($response as $item) {
+                $indexes[] = $item;
+            }
+
+            $total = $response->getTotalHits();
+            $offset += $limit;
+
+            // without pagination metadata (Meilisearch < 0.28) everything is returned at once
+        } while (!is_null($total) && count($response) > 0 && $offset < $total);
+
+        return new MeilisearchIndexCollection($indexes);
     }
 
     public function indexExists(string $index): bool
     {
-        $indexes = $this->getAllIndexes();
+        try {
+            $this->getIndexInformation($index);
+        } catch (IndexNotFound) {
+            return false;
+        }
 
-        return $indexes->where('uid', $index)->count() > 0;
+        return true;
     }
 
     /**
@@ -142,12 +168,9 @@ class MeilisearchConnector
      */
     public function getIndexInformation(string $index): MeilisearchIndexItem
     {
-        $item = $this->getAllIndexes()->firstWhere('uid', $index);
-        if (!$item) {
-            throw new IndexNotFound($index);
-        }
-
-        return $item;
+        return new MeilisearchIndexItem(
+            $this->request("indexes/" . $index)->getData()
+        );
     }
 
     public function createIndex(string $index, string $primaryKey = 'id'): MeilisearchTask
@@ -186,7 +209,8 @@ class MeilisearchConnector
      * @throws \Eelcol\LaravelMeilisearch\Exceptions\IndexNotFound
      * @throws \Eelcol\LaravelMeilisearch\Exceptions\MissingDocumentId
      *
-     * copy the settings of an index to a new index
+     * Create a new index with the same primary key and settings as an existing index.
+     * Documents are not copied. Embedders are not copied, because Meilisearch masks their API keys.
      */
     public function copyIndex(string $index, string $new_index_name): bool
     {
@@ -194,32 +218,43 @@ class MeilisearchConnector
         $task = $this->createIndex($new_index_name, $index_info->getPrimaryKey());
 
         // now wait till the task is finished
-        $task->checkStatus();
-        while ($task->isNotSucceeded()) {
-            if ($task->isFailed()) {
-                trigger_error("Failed creating index!");
-                return false;
-            }
-
-            // wait 1 second
-            sleep(1);
-            $task->checkStatus();
+        try {
+            $task->wait();
+        } catch (TaskFailed) {
+            trigger_error("Failed creating index!");
+            return false;
         }
 
-        // set filterable, searchable and sortable attributes
-        $this->updateFilterableAttributes($new_index_name, $this->getFilterableAttributes($index)->getData());
-        $this->updateSearchableAttributes($new_index_name, $this->getSearchableAttributes($index)->getData());
-        $this->updateSortableAttributes($new_index_name, $this->getSortableAttributes($index)->getData());
+        // copy all settings (ranking rules, synonyms, stop words, typo tolerance, pagination, faceting, ...)
+        $settings = $this->getSettings($index)->getData();
 
-        // set the maximum number of total hits
-        $max_total_hits = $this->getPaginationSettings($index)->getData()['maxTotalHits'];
-        $this->setMaxTotalHits($new_index_name, $max_total_hits);
+        // embedders are skipped: Meilisearch masks their API keys, so they cannot be copied reliably
+        unset($settings['embedders']);
 
-        // set the maximum facet values
-        $max_facet_values = $this->getFacetingSettings($index)->getData()['maxValuesPerFacet'];
-        $this->setMaxValuesPerFacet($new_index_name, $max_facet_values);
+        // empty settings equal the defaults of a new index. They are skipped because empty JSON
+        // objects (like "synonyms": {}) are decoded to [] and would be rejected when sent back.
+        $settings = array_filter($settings, fn ($value) => $value !== []);
+
+        try {
+            $this->updateSettings($new_index_name, $settings)->wait();
+        } catch (TaskFailed) {
+            trigger_error("Failed copying index settings!");
+            return false;
+        }
 
         return true;
+    }
+
+    public function getSettings(string $index): MeilisearchResponse
+    {
+        return $this->request("indexes/" . $index . "/settings");
+    }
+
+    public function updateSettings(string $index, array $settings): MeilisearchTask
+    {
+        return new MeilisearchTask(
+            $this->patchRequest("indexes/" . $index . "/settings", $settings)
+        );
     }
 
     /**

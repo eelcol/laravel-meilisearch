@@ -12,7 +12,10 @@ use IteratorAggregate;
  */
 class MeilisearchIndexCollection extends MeilisearchCollection
 {
-    public function __construct(MeilisearchResponse $results)
+    /**
+     * @param MeilisearchResponse|array<int, array> $results
+     */
+    public function __construct(MeilisearchResponse|array $results)
     {
         $data = [];
         foreach ($results as $item) {

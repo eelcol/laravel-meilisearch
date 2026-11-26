@@ -24,6 +24,8 @@ use Illuminate\Support\Facades\Facade;
  * @method static MeilisearchTask createIndex(string $index, string $primaryKey)
  * @method static MeilisearchTask deleteIndex(string $index)
  * @method static bool copyIndex(string $index, string $new_index_name)
+ * @method static MeilisearchResponse getSettings(string $index)
+ * @method static MeilisearchTask updateSettings(string $index, array $settings)
  * @method static MeilisearchTask swapIndex(string $indexA, string $indexB)
  * @method static MeilisearchTask addDocument(string $index, mixed $data)
  * @method static MeilisearchTask addDocuments(string $index, mixed $data)

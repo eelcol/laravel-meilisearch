@@ -10,6 +10,7 @@ use Eelcol\LaravelMeilisearch\Exceptions\IndexAlreadyExists;
 use Eelcol\LaravelMeilisearch\Exceptions\IndexNotFound;
 use Eelcol\LaravelMeilisearch\Exceptions\MissingDocumentId;
 use Eelcol\LaravelMeilisearch\Exceptions\TaskFailed;
+use Eelcol\LaravelMeilisearch\Exceptions\TaskTimedOut;
 
 class MeilisearchTask extends MeilisearchModel
 {
@@ -47,21 +48,41 @@ class MeilisearchTask extends MeilisearchModel
     }
 
     /**
+     * Wait until the task has succeeded.
+     *
+     * @param float|null $timeout maximum number of seconds to wait, null waits indefinitely
+     * @param int $interval milliseconds between status checks
+     *
      * @throws MissingDocumentId
      * @throws IndexNotFound
      * @throws IndexAlreadyExists
      * @throws TaskFailed
+     * @throws TaskTimedOut
      */
-    public function wait(): void
+    public function wait(?float $timeout = null, int $interval = 1000): void
     {
+        $deadline = is_null($timeout) ? null : microtime(true) + $timeout;
+
         $this->checkStatus();
         while ($this->isNotSucceeded()) {
             if ($this->isFailed()) {
-                throw new TaskFailed();
+                throw new TaskFailed($this->getErrorMessage() ?? "Task {$this->getUid()} failed");
             }
 
-            // wait 1 second
-            sleep(1);
+            $sleep = max($interval, 1) / 1000;
+
+            if (!is_null($deadline)) {
+                $remaining = $deadline - microtime(true);
+                if ($remaining <= 0) {
+                    throw new TaskTimedOut(
+                        "Task {$this->getUid()} did not finish within {$timeout} seconds (status: {$this->getStatus()})"
+                    );
+                }
+
+                $sleep = min($sleep, $remaining);
+            }
+
+            usleep((int) round($sleep * 1_000_000));
             $this->checkStatus();
         }
     }
