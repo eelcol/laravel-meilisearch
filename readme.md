@@ -42,6 +42,12 @@ MEILISEARCH_KEY=...
 ```
 When not using a Meilisearch key, the .env variable MEILISEARCH_KEY can be any value.
 
+Optionally, change how long the package waits for Meilisearch, in seconds:
+```
+MEILISEARCH_TIMEOUT=30           # waiting for an answer (default 30)
+MEILISEARCH_CONNECT_TIMEOUT=10   # waiting for a connection (default 10)
+```
+
 ### Publish assets
 
 ```
@@ -932,6 +938,35 @@ try {
     $e->getHttpStatus();  // for example 400
 }
 ```
+
+Search errors throw `CannotFilterOnAttribute`, `CannotSortByAttribute`, `CannotSearchOnAttribute` or `InvalidQuery` (also a `MeilisearchApiException`, with the Meilisearch error code and HTTP status).
+
+### Time-outs and connection problems
+When Meilisearch does not answer in time, a `MeilisearchTimeout` is thrown. This happens in two situations:
+
+| Situation | `getHttpStatus()` | `isClientTimeout()` |
+|-----------|-------------------|---------------------|
+| Meilisearch or a proxy in front of it answers with HTTP 408 (Request Timeout), 504 or 524 (Gateway Timeout) | 408, 504 or 524 | `false` |
+| No answer within `timeout`, or no connection within `connect_timeout` (see [Setup .env](#setup-env)) | 0 | `true` |
+
+```php
+use Eelcol\LaravelMeilisearch\Exceptions\MeilisearchTimeout;
+
+try {
+    $results = MeilisearchQuery::index('products')->search('phone')->get();
+} catch (MeilisearchTimeout $e) {
+    $e->getMessage();         // "Meilisearch did not answer within 30 seconds (POST indexes/products/search)"
+    $e->getHttpStatus();      // 0, 408, 504 or 524
+    $e->isClientTimeout();    // true when there was no answer at all
+    $e->getMethod();          // "POST"
+    $e->getPath();            // "indexes/products/search"
+    $e->getTimeoutSeconds();  // the time-out that was exceeded
+}
+```
+
+`MeilisearchTimeout` extends `MeilisearchApiException`, so code that catches `MeilisearchApiException` also catches time-outs. When Meilisearch cannot be reached at all (wrong host, server down), a `MeilisearchConnectionFailed` is thrown.
+
+A time-out of the package is something else than the `searchCutoffMs` setting of Meilisearch: with that setting, Meilisearch stops searching after the given time and returns the results it found so far, without an error.
 
 ## Features per Meilisearch version
 The package works with Meilisearch 1.3 and newer. Some features need a newer Meilisearch version:

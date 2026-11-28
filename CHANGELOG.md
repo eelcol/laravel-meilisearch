@@ -2,6 +2,19 @@
 
 All notable changes to this package. Since 3.0 this package follows [semantic versioning](https://semver.org).
 
+## 3.2.0
+
+### Added
+- `MeilisearchTimeout` exception for time-outs, with the HTTP status (408, 504 or 524, or 0 when there was no answer at all), method, path and the time-out that was exceeded. It extends `MeilisearchApiException`.
+- `MeilisearchConnectionFailed` exception when Meilisearch cannot be reached.
+- Options `timeout` (default 30 seconds) and `connect_timeout` (default 10 seconds) in `config/meilisearch.php`, or `MEILISEARCH_TIMEOUT` and `MEILISEARCH_CONNECT_TIMEOUT` in `.env`.
+
+### Fixed
+- An HTTP 408 on a search was reported as `InvalidQuery`, often without a message. It now throws `MeilisearchTimeout`.
+- Time-outs and connection problems threw Laravel's `ConnectionException`. They now throw `MeilisearchTimeout` or `MeilisearchConnectionFailed`, with the original exception as previous.
+- Server errors (HTTP 5xx) on searches and multi-searches were silently returned as an empty result. They now throw a `MeilisearchApiException`.
+- `InvalidQuery` now contains the Meilisearch error code, type, link and HTTP status.
+
 ## 3.1.0
 
 ### Added

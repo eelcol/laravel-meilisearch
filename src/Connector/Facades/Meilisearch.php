@@ -107,6 +107,8 @@ use Illuminate\Support\Facades\Facade;
  * @method static MeilisearchQuery query(string $index)
  * @method static MeilisearchQueryCollection searchDocuments(MeilisearchQuery $query)
  * @method static MeilisearchQueryCollection multipleSearchDocuments(MeilisearchMultiSearch $search)
+ * @method static float getTimeout()
+ * @method static float getConnectTimeout()
  * @method static array withTextFilters(array $documents, array $attributes)
  * @method static string getTextFilterStrategy()
  * @method static array getTextFilterOptions()

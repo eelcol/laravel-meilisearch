@@ -28,11 +28,15 @@ use Eelcol\LaravelMeilisearch\Exceptions\IndexNotFound;
 use Eelcol\LaravelMeilisearch\Exceptions\InvalidParameterSupplied;
 use Eelcol\LaravelMeilisearch\Exceptions\InvalidQuery;
 use Eelcol\LaravelMeilisearch\Exceptions\MeilisearchApiException;
+use Eelcol\LaravelMeilisearch\Exceptions\MeilisearchConnectionFailed;
+use Eelcol\LaravelMeilisearch\Exceptions\MeilisearchTimeout;
 use Eelcol\LaravelMeilisearch\Exceptions\MissingDocumentId;
 use Eelcol\LaravelMeilisearch\Exceptions\NoMeilisearchHostGiven;
 use Eelcol\LaravelMeilisearch\Exceptions\NotEnoughDocumentsToOrderRandomly;
 use Eelcol\LaravelMeilisearch\Exceptions\TaskFailed;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 
@@ -64,13 +68,105 @@ class MeilisearchConnector
             throw new NoMeilisearchHostGiven();
         }
 
-        $this->http = Http::baseUrl($this->connection_data['host']);
+        $this->http = Http::baseUrl($this->connection_data['host'])
+            ->timeout($this->getTimeout())
+            ->connectTimeout($this->getConnectTimeout());
 
         if (isset($this->connection_data['key']) && !empty($this->connection_data['key'])) {
             $this->http->withToken($this->connection_data['key']);
         }
 
         return $this->http;
+    }
+
+    /**
+     * The maximum number of seconds to wait for an answer, 'timeout' in config/meilisearch.php.
+     */
+    public function getTimeout(): float
+    {
+        return (float) ($this->connection_data['timeout'] ?? 30);
+    }
+
+    /**
+     * The maximum number of seconds to wait for a connection, 'connect_timeout' in config/meilisearch.php.
+     */
+    public function getConnectTimeout(): float
+    {
+        return (float) ($this->connection_data['connect_timeout'] ?? 10);
+    }
+
+    /**
+     * Send a request. Time-outs and connection problems are converted to exceptions of this package.
+     *
+     * @throws MeilisearchTimeout when there is no answer in time, or the answer is HTTP 408, 504 or 524
+     * @throws MeilisearchConnectionFailed when Meilisearch cannot be reached
+     */
+    protected function send(string $method, string $path, mixed $data = []): Response
+    {
+        try {
+            $response = $this->connection()->{$method}($path, $data);
+        } catch (ConnectionException $e) {
+            if (self::isTimeout($e)) {
+                $connecting = self::isConnectTimeout($e);
+                $seconds = $connecting ? $this->getConnectTimeout() : $this->getTimeout();
+
+                throw new MeilisearchTimeout(
+                    sprintf(
+                        $connecting
+                            ? 'Could not connect to Meilisearch within %s seconds (%s %s)'
+                            : 'Meilisearch did not answer within %s seconds (%s %s)',
+                        $seconds,
+                        strtoupper($method),
+                        $path
+                    ),
+                    0,
+                    strtoupper($method),
+                    $path,
+                    $seconds,
+                    $e
+                );
+            }
+
+            throw new MeilisearchConnectionFailed(
+                sprintf('Could not connect to Meilisearch (%s %s): %s', strtoupper($method), $path, $e->getMessage()),
+                0,
+                $e
+            );
+        }
+
+        if (in_array($response->status(), [408, 504, 524], true)) {
+            throw new MeilisearchTimeout(
+                sprintf(
+                    'Meilisearch answered with HTTP %d (%s) for %s %s',
+                    $response->status(),
+                    $response->status() === 408 ? 'Request Timeout' : 'Gateway Timeout',
+                    strtoupper($method),
+                    $path
+                ),
+                $response->status(),
+                strtoupper($method),
+                $path,
+                $this->getTimeout()
+            );
+        }
+
+        return $response;
+    }
+
+    protected static function isConnectTimeout(ConnectionException $exception): bool
+    {
+        $message = strtolower($exception->getMessage());
+
+        return str_contains($message, 'connection timed out') || str_contains($message, 'resolving timed out');
+    }
+
+    protected static function isTimeout(ConnectionException $exception): bool
+    {
+        $message = strtolower($exception->getMessage());
+
+        return str_contains($message, 'curl error 28')
+            || str_contains($message, 'timed out')
+            || str_contains($message, 'timeout');
     }
 
     /**
@@ -81,7 +177,7 @@ class MeilisearchConnector
      */
     protected function request(string $path, array $query = []): MeilisearchResponse
     {
-        $response = $this->connection()->get($path, $query);
+        $response = $this->send('get', $path, $query);
 
         if ($response->status() == 403) {
             throw new IncorrectMeilisearchKey("Incorrect Meilisearch key is given. Enter a blank string to not use a key.");
@@ -99,7 +195,7 @@ class MeilisearchConnector
      */
     protected function requestValue(string $path, array $query = []): mixed
     {
-        $response = $this->connection()->get($path, $query);
+        $response = $this->send('get', $path, $query);
 
         if ($response->status() == 403) {
             throw new IncorrectMeilisearchKey("Incorrect Meilisearch key is given. Enter a blank string to not use a key.");
@@ -125,7 +221,7 @@ class MeilisearchConnector
      */
     protected function postRequest(string $path, array|object $options = []): MeilisearchResponse
     {
-        $response = $this->connection()->post($path, $options);
+        $response = $this->send('post', $path, $options);
 
         return new MeilisearchResponse($response);
     }
@@ -137,7 +233,7 @@ class MeilisearchConnector
      */
     protected function putRequest(string $path, array $options = []): MeilisearchResponse
     {
-        $response = $this->connection()->put($path, $options);
+        $response = $this->send('put', $path, $options);
 
         return new MeilisearchResponse($response);
     }
@@ -149,7 +245,7 @@ class MeilisearchConnector
      */
     protected function patchRequest(string $path, array $options = []): MeilisearchResponse
     {
-        $response = $this->connection()->patch($path, $options);
+        $response = $this->send('patch', $path, $options);
 
         return new MeilisearchResponse($response);
     }
@@ -161,7 +257,7 @@ class MeilisearchConnector
      */
     protected function deleteRequest(string $path): MeilisearchResponse
     {
-        $response = $this->connection()->delete($path);
+        $response = $this->send('delete', $path);
 
         return new MeilisearchResponse($response);
     }
@@ -516,7 +612,7 @@ class MeilisearchConnector
         }
 
         if ($query->isSimilarQuery()) {
-            $response = $this->connection()->post(
+            $response = $this->send('post', 
                 "indexes/" . $query->getIndex() . "/similar",
                 $query->getMeilisearchDataForSimilarQuery()
             );
@@ -534,18 +630,32 @@ class MeilisearchConnector
             // - the number of products for every size, for products that have a black color
             // this leads to 1 additional query for every filter used.
             // but it is all combined in a single request
-            $response = $this->connection()->post("multi-search", [
+            $response = $this->send('post', "multi-search", [
                 'queries' => array_merge(
                     [['indexUid' => $query->getIndex()] + $query->getMeilisearchDataForMainQuery()],
                     $query->getMeilisearchDataForMetadataQueries()
                 )
             ]);
         } else {
-            $response = $this->connection()->post("indexes/" . $query->getIndex() . "/search", $query->getMeilisearchDataForMainQuery());
+            $response = $this->send('post', "indexes/" . $query->getIndex() . "/search", $query->getMeilisearchDataForMainQuery());
         }
 
+        $this->throwForSearchError($response);
+
+        return (new MeilisearchQueryCollection($response));
+    }
+
+    /**
+     * @throws CannotFilterOnAttribute
+     * @throws CannotSortByAttribute
+     * @throws CannotSearchOnAttribute
+     * @throws InvalidQuery
+     * @throws MeilisearchApiException
+     */
+    protected function throwForSearchError(Response $response): void
+    {
         if ($response->clientError()) {
-            $message = $response->json('message');
+            $message = (string) ($response->json('message') ?? 'Meilisearch returned HTTP ' . $response->status());
 
             if (preg_match("/Attribute `(.*)` is not filterable/i", $message, $matches)) {
                 throw new CannotFilterOnAttribute($matches[1]);
@@ -559,10 +669,19 @@ class MeilisearchConnector
                 throw new CannotSearchOnAttribute($matches[1]);
             }
 
-            throw new InvalidQuery($message);
+            throw new InvalidQuery(
+                $message,
+                $response->json('code'),
+                $response->json('type'),
+                $response->json('link'),
+                $response->status()
+            );
         }
 
-        return (new MeilisearchQueryCollection($response));
+        if ($response->failed()) {
+            // server errors: throws the exception that belongs to the Meilisearch error
+            new MeilisearchResponse($response);
+        }
     }
 
     /**
@@ -578,7 +697,7 @@ class MeilisearchConnector
      */
     public function federatedSearch(MeilisearchFederatedSearch $search): MeilisearchQueryCollection
     {
-        $response = $this->connection()->post("multi-search", $search->getRequestData());
+        $response = $this->send('post', "multi-search", $search->getRequestData());
 
         if ($response->failed()) {
             // throws the exception that belongs to the Meilisearch error
@@ -590,9 +709,11 @@ class MeilisearchConnector
 
     public function multipleSearchDocuments(MeilisearchMultiSearch $search): MeilisearchQueryCollection
     {
-        $response = $this->connection()->post("multi-search", [
+        $response = $this->send('post', "multi-search", [
             'queries' => $search->getQueryParam()
         ]);
+
+        $this->throwForSearchError($response);
 
         return (new MeilisearchQueryCollection($response));
     }
@@ -606,7 +727,7 @@ class MeilisearchConnector
     {
         // first load the total number of documents in this index
         // applying the requested filters
-        $response = $this->connection()->post("indexes/".$query->getIndex()."/search", [
+        $response = $this->send('post', "indexes/".$query->getIndex()."/search", [
             'q' => $query->getSearchQuery()
         ] + [
             'filter' => $query->getSearchFilters(),
@@ -614,17 +735,7 @@ class MeilisearchConnector
             'hitsPerPage' => 1,
         ]);
 
-        if ($response->clientError()) {
-            $message = $response->json('message');
-
-            if (preg_match("/Attribute `(.*)` is not filterable/", $message, $matches)) {
-                throw new CannotFilterOnAttribute($matches[1]);
-            }
-
-            if (preg_match("/Attribute `(.*)` is not sortable/", $message, $matches)) {
-                throw new CannotSortByAttribute($matches[1]);
-            }
-        }
+        $this->throwForSearchError($response);
 
         $response = new MeilisearchResponse($response);
         $num_documents = $response->getTotalHits();

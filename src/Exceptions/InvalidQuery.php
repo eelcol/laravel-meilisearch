@@ -2,7 +2,7 @@
 
 namespace Eelcol\LaravelMeilisearch\Exceptions;
 
-class InvalidQuery extends MeilisearchException
+class InvalidQuery extends MeilisearchApiException
 {
     //
 }

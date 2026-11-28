@@ -4,6 +4,11 @@ return [
     'host' => env('MEILISEARCH_HOST'),
     'key' => env('MEILISEARCH_KEY', null),
 
+    // seconds to wait for an answer, and to wait for a connection. A time-out throws
+    // Eelcol\LaravelMeilisearch\Exceptions\MeilisearchTimeout
+    'timeout' => env('MEILISEARCH_TIMEOUT', 30),
+    'connect_timeout' => env('MEILISEARCH_CONNECT_TIMEOUT', 10),
+
     /*
      * Text filters: whereHasWords(), whereContains() and their negations.
      * See "Text filters" in the readme of eelcol/laravel-meilisearch.
