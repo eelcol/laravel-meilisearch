@@ -24,4 +24,7 @@ v1.34   # federated page
 v1.35   # showPerformanceDetails
 v1.40   # federated distinct
 v1.44   # stats sizeFormat
+v1.46   # last version that always returns facetDistribution in multi-search
+v1.47   # facetDistribution is left out when no facets are requested
+v1.57
 v1.58   # wordPosition, latest

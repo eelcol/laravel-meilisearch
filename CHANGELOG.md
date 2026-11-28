@@ -2,6 +2,12 @@
 
 All notable changes to this package. Since 3.0 this package follows [semantic versioning](https://semver.org).
 
+## 3.2.1
+
+### Fixed
+- `inRandomOrder()` and `MeilisearchMultiSearch` failed with "Undefined array key facetDistribution" on Meilisearch 1.47 and newer, which leaves out `facetDistribution` when a query asks for no facets.
+- `inRandomOrder()` requested page 0 when the first document was picked, which returns nothing: the result had one document less than requested, and the first document was never picked.
+
 ## 3.2.0
 
 ### Added

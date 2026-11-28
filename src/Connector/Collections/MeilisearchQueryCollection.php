@@ -39,9 +39,10 @@ class MeilisearchQueryCollection extends MeilisearchCollection
                 // now combine the facet distribution of the other queries
                 // this can be a query to get metadata for disjunctive facets
                 // or combined queries, for example to load multiple random items
+                // since Meilisearch 1.47, facetDistribution is left out when a query asks for no facets
                 for ($i = 1; $i < count($results); $i++) {
-                    $this->facetDistribution = array_merge($this->facetDistribution, $results[$i]['facetDistribution']);
-                    $hits = array_merge($hits, $results[$i]['hits']);
+                    $this->facetDistribution = array_merge($this->facetDistribution, $results[$i]['facetDistribution'] ?? []);
+                    $hits = array_merge($hits, $results[$i]['hits'] ?? []);
                 }
             } else {
                 $hits = $data->json('hits');

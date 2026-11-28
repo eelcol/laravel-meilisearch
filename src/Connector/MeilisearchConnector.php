@@ -753,8 +753,9 @@ class MeilisearchConnector
         for ($i = 0; $i < $query->getSearchLimit(); $i++) {
             $offset = $numbers[$i];
 
+            // one document per page: the document at position $offset is on page $offset + 1
             $newQuery = clone $query;
-            $newQuery->page($offset)->hitsPerPage(1)->limit(1);
+            $newQuery->page($offset + 1)->hitsPerPage(1)->limit(1);
 
             $search->addQuery($newQuery);
         }
